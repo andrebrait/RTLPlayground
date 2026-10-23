@@ -824,24 +824,30 @@ void send_lldp(void)
 
 /* EEE_* bits of a copper port; eee_ablty is RTL8373_PHY_EEE_ABLTY, read once per reply */
 // Parameters and locals in xdata: internal RAM is full on SNMP builds
-static uint8_t port_eee_state(__xdata uint8_t port, __xdata uint8_t eee_ablty)
+static uint16_t port_eee_state(__xdata uint8_t port, __xdata uint16_t eee_ablty)
 {
-	__xdata uint8_t s = 0;
+	__xdata uint16_t s = 0;
 	__xdata uint16_t v;
 
 	phy_read(port, PHY_MMD_AN, PHY_EEE_ADV);
 	v = SFR_DATA_U16;
 	if (v & PHY_EEE_BIT_100M) s |= EEE_ADV_100M;
 	if (v & PHY_EEE_BIT_1G) s |= EEE_ADV_1G;
+	if (v & PHY_EEE_BIT_10G) s |= EEE_ADV_10G;
 	phy_read(port, PHY_MMD_AN, PHY_EEE_ADV2);
-	if (SFR_DATA_U16 & PHY_EEE_BIT_2G5) s |= EEE_ADV_2G5;
+	v = SFR_DATA_U16;
+	if (v & PHY_EEE_BIT_2G5) s |= EEE_ADV_2G5;
+	if (v & PHY_EEE_BIT_5G) s |= EEE_ADV_5G;
 	phy_read(port, PHY_MMD_AN, PHY_EEE_LP_ABILITY);
 	v = SFR_DATA_U16;
 	if (v & PHY_EEE_BIT_100M) s |= EEE_LP_100M;
 	if (v & PHY_EEE_BIT_1G) s |= EEE_LP_1G;
+	if (v & PHY_EEE_BIT_10G) s |= EEE_LP_10G;
 	phy_read(port, PHY_MMD_AN, PHY_EEE_LP_ABILITY2);
-	if (SFR_DATA_U16 & PHY_EEE_BIT_2G5) s |= EEE_LP_2G5;
-	if (eee_ablty & (1 << port)) s |= EEE_ACTIVE;
+	v = SFR_DATA_U16;
+	if (v & PHY_EEE_BIT_2G5) s |= EEE_LP_2G5;
+	if (v & PHY_EEE_BIT_5G) s |= EEE_LP_5G;
+	if (eee_ablty & ((uint16_t)1 << port)) s |= EEE_ACTIVE;
 	return s;
 }
 
@@ -974,7 +980,7 @@ void send_status(void)
 	slen = strtox(outbuf, HTTP_RESPONCE_JSON);
 	dbg_string("sending status\n");
 	reg_read_m(RTL8373_PHY_EEE_ABLTY);
-	__xdata uint8_t eee_ablty = sfr_data[3];
+	__xdata uint16_t eee_ablty = ((uint16_t)sfr_data[2] << 8) | sfr_data[3];
 	char_to_html('[');
 
 	for (uint8_t i = MACHINE_MIN_PORT; i <= MACHINE_MAX_PORT; i++) {
@@ -1081,7 +1087,7 @@ void send_status(void)
 		itoa_html(port_pause_state(i));
 		if (!machine.is_sfp[i]) {
 			slen += strtox(outbuf + slen, ",\"eee\":");
-			itoa_html(port_eee_state(i, eee_ablty));
+			itoa16_html(port_eee_state(i, eee_ablty));
 		}
 
 		STAT_GET(STAT_COUNTER_TX_PKTS, i);

@@ -1156,7 +1156,7 @@ var PT={rows:[],orig:[],pending:0};
 // "fc" bits of /status.json, as PAUSE_* in rtl837x_pause.h
 var FC_ADV=1;
 // "eee" bits of /status.json, as EEE_* in httpd/page_impl.h
-var EEE_ADV=7,EEE_ACTIVE=64,EEE_SPEEDS=["100M","1G","2.5G"];
+var EEE_ADV=31,EEE_ACTIVE=1024,EEE_SPEEDS=["100M","1G","2.5G","5G","10G"];
 function flagList(bits,names){return names.filter(function(s,i){return bits&(1<<i)}).join(", ")||"-"}
 function infoBtn(title,body){
   return h("button",{class:"ib",title:t("pt_info"),text:"\u24d8",onclick:function(){modal(title,body());$("modal").classList.add("narrow")}});
@@ -1257,7 +1257,7 @@ function buildPorts(){
     featCell(cellL(tr,"pt_fc"),"pff",r.fc,infoBtn(pTitle(p,t("pt_fc")),function(){var q=S.ports[i];
       return pairInfo(q,flagList(q.fc,["Pause","Asym"]),flagList(q.fc>>2,["Pause","Asym"]))}));
     featCell(cellL(tr,"pt_eee"),"pfe",r.eee,infoBtn(pTitle(p,t("pt_eee")),function(){var q=S.ports[i];
-      return pairInfo(q,flagList(q.eee,EEE_SPEEDS),flagList(q.eee>>3,EEE_SPEEDS))}));
+      return pairInfo(q,flagList(q.eee,EEE_SPEEDS),flagList(q.eee>>5,EEE_SPEEDS))}));
     [r.en,r.name,r.spd,r.mtu,r.fc,r.eee].forEach(function(c){if(c){c.addEventListener("input",ptUpdate);c.addEventListener("change",ptUpdate)}});
     var cfg=portCfg(p);
     ["en","name","spd","mtu","fc","eee"].forEach(function(k){setCtl(r,k,cfg[k])});

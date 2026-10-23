@@ -186,10 +186,10 @@ void send_status(int s)
 			fc |= 0x30;
 		json_object_object_add(v, "fc", json_object_new_int(fc));
 		if (!sfp) {
-			// we advertise all three speeds, the partner 100M and 1G; active on odd ports with a link
-			int eee = (eee_off[i] ? 0 : 0x07) | (link ? 0x18 : 0);
-			if ((eee & 0x07) && link && i % 4 == 1)
-				eee |= 0x40;
+			// port 5 has an external 10G PHY; the others advertise up to 2.5G
+			int eee = (eee_off[i] ? 0 : i == 5 ? 0x1f : 0x07) | (link ? (i == 5 ? 0x360 : 0x060) : 0);
+			if ((eee & 0x1f) && link && i % 4 == 1)
+				eee |= 0x400;
 			json_object_object_add(v, "eee", json_object_new_int(eee));
 		}
 		if (i % 2) {

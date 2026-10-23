@@ -23,7 +23,8 @@ as a switch followed by its state:
 | Off | switched off, or the port is disabled |
 
 The ⓘ button next to each state opens what this port and its link partner
-advertise: the pause flags (Pause, Asym) for flow control, the speeds for EEE.
+advertise: the pause flags (Pause, Asym) for flow control, and EEE support at
+100M, 1G, 2.5G, 5G and 10G.
 The ⓘ next to the link shows the speeds the port advertises, with the one it
 linked at marked in the colour of its tile in the port strip.
 
@@ -46,7 +47,7 @@ configuration is saved.
 | Field | Bits |
 |---|---|
 | `fc` | 0 pause and 1 asymmetric pause advertised, 2 and 3 the same offered by the link partner, 4 TX and 5 RX negotiated (`PAUSE_*` in `rtl837x_pause.h`) |
-| `eee` (copper only) | 0-2 EEE advertised at 100M, 1G and 2.5G, 3-5 the same advertised by the link partner, 6 EEE in use (`EEE_*` in `httpd/page_impl.h`) |
+| `eee` (copper only) | 0-4 EEE advertised at 100M, 1G, 2.5G, 5G and 10G, 5-9 the same advertised by the link partner, 10 EEE in use (`EEE_*` in `httpd/page_impl.h`) |
 
 The registers involved:
 

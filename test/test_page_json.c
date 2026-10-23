@@ -260,13 +260,45 @@ static void t_status_eee(void)
 	phy_mock_an[2][0x3d] = 0x0004;	// its partner 1G
 	phy_mock_an[2][0x3f] = 0x0001;	// and 2.5G
 	phy_mock_an[4][0x3c] = 0x0002;	// port 4 only 100M, partner nothing
-	hw_reg_set(RTL8373_PHY_EEE_ABLTY, 1 << 2);	// EEE in use on port 2
+	phy_mock_an[8][0x3c] = 0x0004;	// external PHY on logical port 8 advertises 1G
+	hw_reg_set(RTL8373_PHY_EEE_ABLTY, (1 << 2) | (1 << 8));	// EEE in use on ports 2 and 8
 	send_status();
 	CHECK(field_of(3, "eee") == (EEE_ADV_100M | EEE_ADV_1G | EEE_ADV_2G5 | EEE_LP_1G | EEE_LP_2G5 | EEE_ACTIVE),
 	      "port 2: all three speeds, partner 1G and 2.5G, active");
 	CHECK(field_of(5, "eee") == EEE_ADV_100M, "port 4: only 100M, idle");
+	CHECK(field_of(9, "eee") == (EEE_ADV_1G | EEE_ACTIVE), "port 8: active bit in the second byte");
 	CHECK(field_of(1, "eee") == 0, "a port with EEE off reports 0");
 	CHECK(!has("\"logPort\""), "the port mapping is no longer repeated in every poll");
+	CHECK(slen <= TCP_OUTBUF_SIZE, "fits the buffer");
+	CHECK(balanced(), "valid JSON");
+	out_reset();
+	port_eee_status(8);
+	CHECK(strstr(out_buf, " ACTIVE ") != NULL, "CLI reports EEE active on port 8");
+	hw_reg_set(RTL8373_PHY_EEE_ABLTY, 1 << 2);
+	out_reset();
+	send_status();
+	CHECK(field_of(9, "eee") == EEE_ADV_1G, "port 8: port 2's active bit does not make it active");
+	out_reset();
+	port_eee_status(8);
+	CHECK(strstr(out_buf, " INACTIVE ") != NULL, "CLI reports EEE inactive on port 8");
+}
+
+static void t_status_eee_multigig(void)
+{
+	printf("[test] /status.json preserves independent 5G and 10G EEE abilities\n");
+	hw_reset(); out_reset();
+	memset(phy_mock_an, 0, sizeof phy_mock_an);
+	phy_mock_an[3][0x3c] = 0x0008;	// port 3 advertises only 10G
+	phy_mock_an[3][0x3f] = 0x0002;	// its partner only 5G
+	phy_mock_an[8][0x3e] = 0x0002;	// port 8 advertises only 5G
+	phy_mock_an[8][0x3d] = 0x0008;	// its partner only 10G
+	phy_mock_an[1][0x3c] = phy_mock_an[1][0x3d] = 0x000e;
+	phy_mock_an[1][0x3e] = phy_mock_an[1][0x3f] = 0x0003;	// all five speeds on both sides
+	hw_reg_set(RTL8373_PHY_EEE_ABLTY, (1 << 1) | (1 << 3) | (1 << 8));
+	send_status();
+	CHECK(field_of(4, "eee") == 1296, "port 3: 10G advertised, partner 5G, active");
+	CHECK(field_of(9, "eee") == 1544, "port 8: 5G advertised, partner 10G, active");
+	CHECK(field_of(2, "eee") == 2047, "all five speeds and active fit without truncation");
 	CHECK(slen <= TCP_OUTBUF_SIZE, "fits the buffer");
 	CHECK(balanced(), "valid JSON");
 }
@@ -325,6 +357,7 @@ int main(void)
 	t_status_macs();
 	t_status_fc();
 	t_status_eee();
+	t_status_eee_multigig();
 	t_info_mapping();
 	t_pause_set();
 	printf("\n%d checks, %d failed\n", tests_run, tests_failed);

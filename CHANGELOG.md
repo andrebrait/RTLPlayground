@@ -25,6 +25,7 @@
     advertise, and the link speed is shown in the colour of the port strip. One Apply button sends
     the changed ports, listing the commands first, and leaving with unapplied changes asks first.
     Devices learned moved to the Statistics page. The separate EEE page is gone.
+    EEE details include 5G and 10G abilities for external copper PHYs; SFP ports remain n/a.
 - Commands
   - `port <port> fc on|off` advertises 802.3x pause on a copper port, or not.
     The choice survives later speed and duplex changes.
@@ -57,6 +58,7 @@
 - PHY
   - Setting a port's duplex on an autonegotiated link now changes only the duplex bits of the
     advertisement. It used to clear the rest of the register, selector field and pause included.
+  - Report EEE activity on logical port 8 in both the web UI and `eee status`.
 - Config
   - A startup configuration line longer than the command buffer no longer stops the replay:
     the offending line is skipped and the following lines are still applied.
