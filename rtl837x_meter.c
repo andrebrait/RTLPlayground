@@ -9,6 +9,12 @@ static __xdata uint8_t meter_used[METERS / 8];
 static __xdata uint8_t meter_i;
 
 
+void meter_init(void) __banked
+{
+	for (meter_i = 0; meter_i < METERS / 8; meter_i++)
+		meter_used[meter_i] = 0;
+}
+
 uint8_t meter_claim(uint8_t m) __banked
 {
 	if (meter_used[m >> 3] & (1 << (m & 7)))

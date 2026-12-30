@@ -49,7 +49,10 @@ one of the 64 shared meters of the switch. RTLPlayground gives every limit
 that is set its own meter, so one port's storm does not eat into the limit of
 another. Meters are handed out from 63 downwards when a limit is set and given
 back when it is turned off; a map of which meters are in use (`rtl837x_meter.c`)
-keeps storm control from taking a meter something else uses. The meter of a
+keeps storm control from taking a meter something else uses. The map starts
+empty: a reset clears the enable bits, meter indexes and meter rates, so the
+limits in the configuration are handed out again in the order they are listed.
+The meter of a
 port and type is the 6 bit field `port % 5` of its `RTL837X_STORM_MIDX` word.
 The limit of a meter is in `RTL837X_METER_RATE + 4 * meter`, and bit
 `meter % 32` of `RTL837X_METER_MODE + 4 * (meter / 32)` selects pps instead of

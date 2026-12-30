@@ -20,6 +20,7 @@
 #include "rtl837x_bandwidth.h"
 #include "rtl837x_init.h"
 #include "rtl837x_lldp.h"
+#include "rtl837x_meter.h"
 #include "rtl837x_cabletest.h"
 #include "rtl837x_serdes.h"
 #include "dhcp.h"
@@ -1881,6 +1882,9 @@ void main(void)
 #endif
 	httpd_init();
 	lldp_init();
+#if SOC_FAMILY == RTL837X
+	meter_init();
+#endif
 
 	management_vlan = 1; // Default management VLAN is 1
 

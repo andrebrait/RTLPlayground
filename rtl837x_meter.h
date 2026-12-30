@@ -7,6 +7,7 @@
 #define METER_NONE	0xff
 
 uint8_t meter_claim(uint8_t m) __banked;
+void meter_init(void) __banked;
 uint8_t meter_alloc(void) __banked;
 void meter_release(uint8_t m) __banked;
 
