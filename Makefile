@@ -306,7 +306,7 @@ ifeq ($(SNMP),1)
 SRCS += snmp.c snmp_control.c
 endif
 ifeq ($(PROMETHEUS),1)
-SRCS += metrics.c metrics_cli.c metrics_fdb.c metrics_tcp.c
+SRCS += metrics.c metrics_cli.c metrics_dump.c metrics_fdb.c metrics_tcp.c
 endif
 ifeq ($(UNIFI),1)
 SRCS += crypto/aes_gcm.c crypto/gcm_selftest.c unifi.c

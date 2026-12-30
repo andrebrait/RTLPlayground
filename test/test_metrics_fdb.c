@@ -1,7 +1,7 @@
-/* GET /fdb on METRICS_PORT through the real metrics.c, metrics_fdb.c,
- * metrics_tcp.c, httpd.c and uIP, over a simulated MAC table: a full table, an
- * empty one, a client that reads slowly, one that goes away in the middle, and
- * a table that stops answering. Built once for each SoC family. */
+/* GET /fdb and GET /mib on METRICS_PORT through the real metrics.c, metrics_fdb.c,
+ * metrics_dump.c, metrics_tcp.c, httpd.c and uIP: a full MAC table, an empty
+ * one, a client that reads slowly, one that goes away in the middle, a table or
+ * a counter that does not answer. Built once for each SoC family. */
 #define STREAM_MAX 131072
 #define main httpd_tx_main
 #define reg_read_m httpd_tx_reg_read_m
@@ -15,6 +15,7 @@
 #include "sfp.h"
 #include "ntp.h"
 #include "rtl836x_regs.h"
+#include "rtl836x_mib.h"
 
 const struct machine machine = { .machine_name = "TEST", .log_to_phys_port = {1, 2, 3, 4, 5, 6, 7, 8, NOP} };	/* NOP prints as 255, the longest port */
 
@@ -27,7 +28,23 @@ struct ntp_state ntp_state;
 bool snmp_hw_link(uint8_t port, uint32_t *v) { (void)port; (void)v; return false; }
 bool snmp_hw_speed(uint8_t port, uint16_t *v) { (void)port; (void)v; return false; }
 bool snmp_hw_admin(uint8_t port, uint8_t *v) { (void)port; (void)v; return false; }
-bool snmp_hw_stat(uint8_t p, uint8_t s, bool h, bool l, struct snmp_counter *c) { (void)p; (void)s; (void)h; (void)l; (void)c; return false; }
+/* A counter's value names its port and index, in both 32-bit words */
+static int bad_port = -1, bad_counter;
+static bool counter(uint8_t port, uint8_t i, bool high, bool low, uint8_t *to)
+{
+	uint8_t w[8] = { 0x81, port, 0, i, 0xf2, port, 1, i };
+
+	if (port == bad_port && i == bad_counter)
+		return false;
+	memset(to, 0, 8);
+	if (high)
+		memcpy(low ? to : to + 4, w, 4);
+	if (low)
+		memcpy(to + 4, w + 4, 4);
+	return true;
+}
+bool snmp_hw_stat(uint8_t p, uint8_t s, bool h, bool l, struct snmp_counter *c) { return s < 52 && counter(p, s, h, l, c->bytes); }
+bool rtl836x_mib_read(uint8_t p, uint8_t i, uint8_t *v) { return p < 8 && i < RTL836X_MIB_COUNT && counter(p, i, true, true, v); }
 bool sfp_read_block(uint8_t s, uint8_t r, uint8_t l) { (void)s; (void)r; (void)l; return false; }
 
 #if SOC_FAMILY == RTL836X
@@ -195,12 +212,81 @@ static void fill_table(void)
 		put(i, MACHINE_MIN_PORT + i % (MACHINE_MAX_PORT - MACHINE_MIN_PORT + 1), 4094 - i % 3, i % 7 == 0);
 }
 
+#if SOC_FAMILY == RTL836X
+#define COUNTERS 58
+#else
+#define COUNTERS 52
+#endif
+#define PORTS 8		/* of the 9 the RTL837x has, one is not on the board */
+#define CELL(port, i) (8 + (port) * (1 + 8 * COUNTERS) + 1 + 8 * (i))
+
+/* The whole answer: the header, then each port's number and counters */
+static bool body_is_dump(const char *p)
+{
+	const uint8_t head[8] = { 'R', 'M', 'I', 'B', 1, SOC_FAMILY == RTL836X ? 2 : 1, PORTS, COUNTERS };
+	uint8_t v[8];
+
+	if (stream_len - body_offset() != CELL(PORTS, 0) - 1 || memcmp(p, head, 8))
+		return false;
+	for (int n = 0; n < PORTS; n++) {
+		if (p[CELL(n, 0) - 1] != machine.log_to_phys_port[MACHINE_MIN_PORT + n])
+			return false;
+		for (int i = 0; i < COUNTERS; i++) {
+			counter(MACHINE_MIN_PORT + n, i, true, true, v);
+			if (memcmp(p + CELL(n, i), v, 8))
+				return false;
+		}
+	}
+	return true;
+}
+
+static void test_dump(void)
+{
+	const char *body;
+
+	get("/mib", MSS_FULL);
+	body = finish(MSS_FULL);
+	CHECK(!memcmp(stream, "HTTP/1.1 200 OK\r\n", 17) && strstr((char *)stream, "\r\nContent-Type: application/octet-stream\r\n\r\n")
+	      && body_is_dump(body), "mib_complete: every counter of every port, once, in order");
+	printf("  %d bytes in all\n", stream_len);
+	int differ = 0;
+
+	get("/mib", 200);
+	for (int i = 0; i < 40; i++)
+		run_periodic(1);
+	CHECK(body_is_dump(finish(200)), "mib_slow_reader: a small window and pauses change nothing");
+
+	get("/mib", MSS_FULL);
+	client_ack(MSS_FULL);
+	client_send(TCP_RST | TCP_ACK, NULL, 0);
+	CHECK(exporter_closed() && stream_len < CELL(PORTS, 0), "mib_disconnect: a reset in the middle frees the exporter's connection");
+	cli_sport++;
+	get("/mib?target=sw", MSS_FULL);
+	CHECK(body_is_dump(finish(MSS_FULL)), "mib_query: the next request starts from the top, and a query is ignored");
+
+	differ = 0;
+	for (int i = 0; i < 3; i++) {	/* the first counter, one in the middle, the last */
+		bad_port = MACHINE_MIN_PORT + i * (PORTS - 1) / 2;
+		bad_counter = i * (COUNTERS - 1) / 2;
+		get("/mib", MSS_FULL);
+		body = finish(MSS_FULL);
+		differ += memcmp(body, "RMIB", 4) || stream_len - body_offset() != CELL(i * (PORTS - 1) / 2, bad_counter);
+	}
+	bad_port = -1;
+	CHECK(!differ, "mib_unreadable: a counter that cannot be read cuts the answer short of its header");
+
+	get("/mibs", MSS_FULL);
+	finish(MSS_FULL);
+	CHECK(!memcmp(stream, "HTTP/1.1 404", 12), "mib_other_path: a longer path is not /mib");
+}
+
 int main(void)
 {
 	const char *body;
 	int before;
 
 	prometheus_enabled = 1;
+	test_dump();
 
 	table_reset();
 	put(3, MACHINE_MIN_PORT, 1, false);

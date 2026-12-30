@@ -9,7 +9,8 @@ The exporter serves `GET /metrics` on its own TCP port, 9100, in the
 Prometheus text format (version 0.0.4). It has its own connection, so a scrape
 and the web interface can run at the same time. The web server on port 80 does
 not serve `/metrics`. The same port serves the MAC table at
-[`GET /fdb`](#mac-table). Metric names, types and labels follow
+[`GET /fdb`](#mac-table) and the hardware counters in binary at
+[`GET /mib`](#counter-dump). Metric names, types and labels follow
 `prometheus-node-exporter-lua` on OpenWrt `realtek` switches, so dashboards and
 alerting rules written for those switches also apply here.
 
@@ -29,12 +30,12 @@ While the exporter is off, the switch resets connections to port 9100 once the
 handshake completes; a request that arrives after `prometheus off` on an open
 connection gets 404. The first TCP segment of the request must start with
 `GET /metrics` followed by a space, or by a query and then a space, or with
-`GET /fdb` followed by a space or a query, which is ignored; anything
+`GET /fdb` or `GET /mib` followed by a space or a query, which is ignored; anything
 else returns 404, including other methods such as `HEAD`. The MIB
 families are added when the query has a `mib=1` parameter; other query
 parameters are ignored.
 
-`/metrics` and `/fdb` need no login: Prometheus cannot hold a web session.
+`/metrics`, `/fdb` and `/mib` need no login: Prometheus cannot hold a web session.
 Anyone who can reach port 9100 can read the counters, port names, SFP
 module details, hostname and, through `/fdb`, the MAC address, VLAN and port of
 every device the switch has learned while the exporter is on. Restrict
@@ -126,15 +127,41 @@ when one address replaces another on the same port, and the switch reports no
 such changes, so also read the table at a slower fixed
 interval.
 
+## Counter dump
+
+`GET /mib` returns the hardware MIB counters of every port as
+`application/octet-stream`, for a client that wants them often: the answer is
+less than a tenth of the size of `/metrics?mib=1`, and the switch formats
+nothing. It starts with 8 bytes:
+
+| Offset | Meaning |
+|---|---|
+| 0 | `RMIB` in ASCII |
+| 4 | Format version, 1. Reject any other |
+| 5 | Counter set: 1 for the RTL837x, 2 for the RTL836x. Reject any other |
+| 6 | Number of ports, *P* |
+| 7 | Counters for each port, *C*: 52 in set 1, 58 in set 2 |
+
+*P* records follow. Each is one byte, the front-panel port number as in
+`device="lan<N>"`, and *C* counters of 8 bytes, most significant byte first.
+The order of the counters is the one of [`/counters.json`](api.md#counters). In
+set 1 most hold two 32-bit counters, the upper and the lower four bytes, as that
+table says. In set 2 every value is one counter.
+
+A complete answer is exactly 8 + *P* x (1 + 8 x *C*) bytes long: 3,761 for a
+9-port RTL837x switch. A shorter one is not complete, because the connection broke or a
+counter could not be read: discard it and ask again. Firmware without `/mib`
+answers 404.
+
 ## Limits
 
 - A hardware read that does not complete in its bounded time leaves that one
-  sample out of the scrape. No value is invented.
+  sample out of the scrape, and ends a counter dump early. No value is invented.
 - Digital diagnostics are reported only for internally calibrated modules.
   Externally calibrated modules report `rtlplayground_sfp_external_calibration 1`
   and no diagnostic values.
 - `node_network_info` has no `duplex` label.
 - The response is generated while it is sent, one buffer (one MSS) at a time,
   so a scrape is not a single snapshot.
-- One request, `/metrics` or `/fdb`, is served at a time. A second connection's SYN is dropped until the
+- One request, `/metrics`, `/fdb` or `/mib`, is served at a time. A second connection's SYN is dropped until the
   first connection is closed, and its client retries.

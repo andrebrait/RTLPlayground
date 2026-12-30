@@ -239,6 +239,8 @@
 - Move Prometheus exporter settings into System → Services.
 - The Prometheus exporter answers `GET /fdb` with the whole unicast MAC table as text, and
   `/metrics` reports the number of learned addresses of each port on RTL837x.
+- The Prometheus exporter answers `GET /mib` with the hardware counters of every port in
+  binary, a small fraction of the size and time of `/metrics?mib=1`.
 - The Prometheus exporter serves `/metrics` on its own TCP port, 9100, next to
   the web server on port 80, so a scrape and the web interface run at the
   same time.
