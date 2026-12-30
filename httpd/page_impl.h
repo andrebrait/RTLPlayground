@@ -41,6 +41,12 @@ void send_storm(void);
 
 void send_l2(uint16_t idx);
 void l2_delete(uint16_t idx);
+#if SOC_FAMILY == RTL836X
+/* The RTL836x MAC table: -1 unavailable, 0 absent, 1 a unicast entry, which is
+ * then at index lut_entry with its six data words in lut_words. */
+extern __xdata uint16_t lut_words[6], lut_entry;
+int8_t lut_read(__xdata uint16_t idx, __xdata uint8_t command) __banked;
+#endif
 void send_mirror(void);
 void send_defaults(void);
 void send_isolation(void);

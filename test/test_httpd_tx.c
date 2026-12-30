@@ -51,7 +51,9 @@
 #define PROTECTED_FILE_NAME	"/index.html"
 #define PROTECTED_FILE_START	(FILE_START + FILE_LEN + 64)
 #define PROTECTED_FILE_LEN	64
+#ifndef STREAM_MAX
 #define STREAM_MAX	16384
+#endif
 
 static int failures;
 static int verbose;

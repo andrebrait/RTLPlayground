@@ -121,8 +121,12 @@ $(BUILDDIR)/test_cable_836x: test_cable_836x.c $(SRCROOT)/rtl837x_cabletest.c $(
 
 # Prometheus exporter: metrics.c is included by the test, metrics_cli.c is linked.
 TESTS += $(BUILDDIR)/test_metrics
-$(BUILDDIR)/test_metrics: test_metrics.c $(SRCROOT)/metrics.c $(SRCROOT)/metrics_cli.c $(SRCROOT)/metrics.h | $(BUILDDIR)
-	$(CC) $(CFLAGS) -DPROMETHEUS test_metrics.c $(SRCROOT)/metrics_cli.c $(SRCROOT)/machine.c -o $@ $(LDFLAGS)
+$(BUILDDIR)/test_metrics: test_metrics.c $(SRCROOT)/metrics.c $(SRCROOT)/metrics_cli.c $(SRCROOT)/metrics_fdb.c $(SRCROOT)/metrics.h | $(BUILDDIR)
+	$(CC) $(CFLAGS) -DPROMETHEUS test_metrics.c $(SRCROOT)/metrics_cli.c $(SRCROOT)/metrics_fdb.c $(SRCROOT)/machine.c -o $@ $(LDFLAGS)
+TESTS += $(BUILDDIR)/test_metrics_fdb $(BUILDDIR)/test_metrics_fdb_836x
+$(BUILDDIR)/test_metrics_fdb_836x: CFLAGS += $(TPLINK)
+$(BUILDDIR)/test_metrics_fdb $(BUILDDIR)/test_metrics_fdb_836x: test_metrics_fdb.c test_httpd_tx.c $(SRCROOT)/metrics.c $(SRCROOT)/metrics_fdb.c $(SRCROOT)/metrics_tcp.c $(SRCROOT)/httpd/httpd.c $(SRCROOT)/httpd/html_out.c $(SRCROOT)/uip/uip.c $(SRCROOT)/httpd/sessions.c $(SRCROOT)/timer.c $(SRCROOT)/machine.c | $(BUILDDIR)
+	$(CC) $(CFLAGS) -DPROMETHEUS $(filter-out test_httpd_tx.c,$(filter %.c,$^)) -o $@ $(LDFLAGS)
 TESTS += $(BUILDDIR)/test_metrics_http
 $(BUILDDIR)/test_metrics_http: test_metrics_http.c test_httpd_tx.c $(SRCROOT)/metrics_tcp.c $(SRCROOT)/httpd/httpd.c $(SRCROOT)/httpd/html_out.c $(SRCROOT)/uip/uip.c $(SRCROOT)/httpd/sessions.c $(SRCROOT)/timer.c | $(BUILDDIR)
 	$(CC) $(CFLAGS) -DPROMETHEUS test_metrics_http.c $(SRCROOT)/metrics_tcp.c $(SRCROOT)/httpd/httpd.c $(SRCROOT)/httpd/html_out.c $(SRCROOT)/uip/uip.c $(SRCROOT)/httpd/sessions.c $(SRCROOT)/timer.c -o $@ $(LDFLAGS)
