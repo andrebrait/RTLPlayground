@@ -237,7 +237,7 @@
   access points do, and always sends a Port Description: the port name, or `Port N` for a
   port without one. The Port ID used to be `Port N`.
 - Move Prometheus exporter settings into System → Services.
-- The Prometheus exporter answers `GET /fdb` with the whole MAC table as text, and
+- The Prometheus exporter answers `GET /fdb` with the whole unicast MAC table as text, and
   `/metrics` reports the number of learned addresses of each port on RTL837x.
 - The Prometheus exporter serves `/metrics` on its own TCP port, 9100, next to
   the web server on port 80, so a scrape and the web interface run at the

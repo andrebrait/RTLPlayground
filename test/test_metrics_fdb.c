@@ -212,8 +212,14 @@ int main(void)
 	CHECK(!memcmp(stream, "HTTP/1.1 200 OK\r\n", 17) && body_is_table(body), "fdb_entries: MAC, VLAN, port and type of each entry, up to the last index");
 
 	table_reset();
+	put(0x123, CPU_LOGICAL_PORT, 1, true);
+	get("/fdb", MSS_FULL);
+	CHECK(body_is_table(finish(MSS_FULL)), "fdb_nothing_learned: the switch's own address and the end line");
+#if SOC_FAMILY == RTL836X
+	table_reset();
 	get("/fdb", MSS_FULL);
 	CHECK(!strcmp(finish(MSS_FULL), "end 0\n"), "fdb_empty: an empty table is the end line alone");
+#endif
 
 	fill_table();
 	get("/fdb", MSS_FULL);
@@ -230,6 +236,10 @@ int main(void)
 	get("/fdb", MSS_FULL);
 	body = finish(MSS_FULL);
 	CHECK(strstr(body, " d\n") && !strstr(body, "end "), "fdb_invalid: an invalid answer in mid-table does not pass for its end");
+	fill_table();
+	table[0].aged = true;
+	get("/fdb", MSS_FULL);
+	CHECK(!strstr(finish(MSS_FULL), "end "), "fdb_invalid_first: nor does an invalid first answer");
 	fill_table();
 #endif
 

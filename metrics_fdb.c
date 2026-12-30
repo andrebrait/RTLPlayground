@@ -97,7 +97,7 @@ static uint8_t fdb_next(void)
 	fdb_pos = fdb_idx + 1;
 	reg_read_m(RTL837x_L2_DATA_OUT_B);
 	if (!(sfr_data[0] & 0x20))
-		return fdb_count ? FDB_ERROR : FDB_END;	/* nothing found: only an empty table is sure */
+		return FDB_ERROR;	/* never the end: the switch's own address is always there */
 	fdb_vid = ((uint16_t)(sfr_data[0] & 0x0f) << 8) | sfr_data[1];
 	fdb_mac[0] = sfr_data[2];
 	fdb_mac[1] = sfr_data[3];
