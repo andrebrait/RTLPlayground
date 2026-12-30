@@ -94,7 +94,9 @@ With a `mib=1` query parameter the scrape also contains every named ASIC MIB
 counter as an `untyped` `node_ethtool_*` family, the counterpart of OpenWrt's ethtool
 collector. Counters that exist in the OpenWrt RTL930x driver keep its names,
 for example `node_ethtool_transmitted_crcalignerrors`; the others take their
-Web UI name, for example `node_ethtool_received_ether_crc_align_errors`.
+Web UI name, for example `node_ethtool_received_ether_crc_align_errors`. On an
+RTL836x only the counters with the same meaning as an RTL837x one are included:
+24 of its 58, numbers 0 to 10 and 28 to 40 in [`/counters.json`](api.md#counters).
 
 ## MAC table
 
@@ -151,9 +153,17 @@ table says. In set 2 every value is one counter.
 
 A complete answer is exactly 8 + *P* x (1 + 8 x *C*) bytes long: 3,761 for a
 9-port RTL837x switch. A shorter one is not complete, because the connection broke or a
-counter could not be read: discard it and ask again. If it stays short, one
-counter does not answer: `/metrics?mib=1` leaves out only that one. Firmware
-without `/mib` answers 404.
+counter could not be read: discard it and ask again. Firmware without `/mib`
+answers 404.
+
+If the answer stays short, one counter cannot be read. The others are still
+available:
+
+- On an RTL837x, `/metrics?mib=1` leaves out only the families that need that
+  counter.
+- On an RTL836x, `/metrics?mib=1` has only counters 0 to 10 and 28 to 40.
+  `/counters.json?port=<N>` on the web server, which needs a login, has all 58 of a
+  port, with `null` for one that cannot be read.
 
 ## Limits
 
