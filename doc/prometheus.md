@@ -130,9 +130,9 @@ interval.
 ## Counter dump
 
 `GET /mib` returns the hardware MIB counters of every port as
-`application/octet-stream`, for a client that wants them often: the answer is
-less than a tenth of the size of `/metrics?mib=1`, and the switch formats
-nothing. It starts with 8 bytes:
+`application/octet-stream`, for a client that wants them often: the answer
+is much smaller than `/metrics?mib=1`, 4 KB instead of 60 KB on a 9-port RTL837x
+switch, and the switch formats no text. It starts with 8 bytes:
 
 | Offset | Meaning |
 |---|---|
@@ -144,14 +144,16 @@ nothing. It starts with 8 bytes:
 
 *P* records follow. Each is one byte, the front-panel port number as in
 `device="lan<N>"`, and *C* counters of 8 bytes, most significant byte first.
-The order of the counters is the one of [`/counters.json`](api.md#counters). In
+The order of the counters is the one of [`/counters.json`](api.md#counters),
+without the unlabeled entries after 51 that it has on an RTL837x. In
 set 1 most hold two 32-bit counters, the upper and the lower four bytes, as that
 table says. In set 2 every value is one counter.
 
 A complete answer is exactly 8 + *P* x (1 + 8 x *C*) bytes long: 3,761 for a
 9-port RTL837x switch. A shorter one is not complete, because the connection broke or a
-counter could not be read: discard it and ask again. Firmware without `/mib`
-answers 404.
+counter could not be read: discard it and ask again. If it stays short, one
+counter does not answer: `/metrics?mib=1` leaves out only that one. Firmware
+without `/mib` answers 404.
 
 ## Limits
 

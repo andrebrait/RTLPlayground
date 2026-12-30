@@ -41,17 +41,18 @@ static void put(__xdata uint8_t b)
 
 void metrics_dump_start(void) __banked
 {
-	dump_i = 0;
+	__xdata uint8_t ports = 0;
+
 	for (dump_port = MACHINE_MIN_PORT; dump_port <= MACHINE_MAX_PORT; dump_port++)
 		if (machine.log_to_phys_port[dump_port] != NOP)
-			dump_i++;
+			ports++;
 	put('R');
 	put('M');
 	put('I');
 	put('B');
 	put(DUMP_VERSION);
 	put(DUMP_SET);
-	put(dump_i);
+	put(ports);
 	put(DUMP_COUNTERS);
 	dump_port = MACHINE_MIN_PORT;
 	dump_i = 0;

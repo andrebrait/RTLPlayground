@@ -10,7 +10,7 @@
  * smaller MSS gets each buffer in several segments. */
 #define METRICS_BUF_SIZE 1460
 
-/* What metrics_start() generates */
+/* What metrics_start() generates, the Prometheus formats first */
 enum { METRICS_PLAIN, METRICS_MIB, METRICS_FDB, METRICS_DUMP };
 
 /* Serves GET /metrics, GET /fdb and GET /mib on METRICS_PORT while non-zero. Set by "prometheus on|off". */

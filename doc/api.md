@@ -112,6 +112,7 @@ Array of counters for the specified port
 | 49 | TX Good Counter PHY (64-bit)
 | 50 | RX Good Counter PHY (64-bit)
 | 51 | Upper 32-bits: RX Error Counter PHY; lower 32-bits: TX Error Counter PHY
+| 52 to 54 | Unlabeled counters
 
 An RTL836x switch lists its own counters, one for each index:
 

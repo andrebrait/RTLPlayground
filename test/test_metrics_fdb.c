@@ -17,7 +17,7 @@
 #include "rtl836x_regs.h"
 #include "rtl836x_mib.h"
 
-const struct machine machine = { .machine_name = "TEST", .log_to_phys_port = {1, 2, 3, 4, 5, 6, 7, 8, NOP} };	/* NOP prints as 255, the longest port */
+const struct machine machine = { .machine_name = "TEST", .log_to_phys_port = {1, 2, 4, 3, 5, 6, 7, 8, NOP} };	/* NOP prints as 255, the longest port */
 
 /* What metrics.c links against besides the MAC table */
 uint8_t sfp_pins_last = 0xff, sfp_options[2], sfp_buf[16];
@@ -30,21 +30,17 @@ bool snmp_hw_speed(uint8_t port, uint16_t *v) { (void)port; (void)v; return fals
 bool snmp_hw_admin(uint8_t port, uint8_t *v) { (void)port; (void)v; return false; }
 /* A counter's value names its port and index, in both 32-bit words */
 static int bad_port = -1, bad_counter;
-static bool counter(uint8_t port, uint8_t i, bool high, bool low, uint8_t *to)
+static bool counter(uint8_t port, uint8_t i, uint8_t *to)
 {
 	uint8_t w[8] = { 0x81, port, 0, i, 0xf2, port, 1, i };
 
 	if (port == bad_port && i == bad_counter)
 		return false;
-	memset(to, 0, 8);
-	if (high)
-		memcpy(low ? to : to + 4, w, 4);
-	if (low)
-		memcpy(to + 4, w + 4, 4);
+	memcpy(to, w, 8);
 	return true;
 }
-bool snmp_hw_stat(uint8_t p, uint8_t s, bool h, bool l, struct snmp_counter *c) { return s < 52 && counter(p, s, h, l, c->bytes); }
-bool rtl836x_mib_read(uint8_t p, uint8_t i, uint8_t *v) { return p < 8 && i < RTL836X_MIB_COUNT && counter(p, i, true, true, v); }
+bool snmp_hw_stat(uint8_t p, uint8_t s, bool h, bool l, struct snmp_counter *c) { return s < 52 && h && l && counter(p, s, c->bytes); }
+bool rtl836x_mib_read(uint8_t p, uint8_t i, uint8_t *v) { return p < 8 && i < RTL836X_MIB_COUNT && counter(p, i, v); }
 bool sfp_read_block(uint8_t s, uint8_t r, uint8_t l) { (void)s; (void)r; (void)l; return false; }
 
 #if SOC_FAMILY == RTL836X
@@ -232,7 +228,7 @@ static bool body_is_dump(const char *p)
 		if (p[CELL(n, 0) - 1] != machine.log_to_phys_port[MACHINE_MIN_PORT + n])
 			return false;
 		for (int i = 0; i < COUNTERS; i++) {
-			counter(MACHINE_MIN_PORT + n, i, true, true, v);
+			counter(MACHINE_MIN_PORT + n, i, v);
 			if (memcmp(p + CELL(n, i), v, 8))
 				return false;
 		}
@@ -249,22 +245,23 @@ static void test_dump(void)
 	CHECK(!memcmp(stream, "HTTP/1.1 200 OK\r\n", 17) && strstr((char *)stream, "\r\nContent-Type: application/octet-stream\r\n\r\n")
 	      && body_is_dump(body), "mib_complete: every counter of every port, once, in order");
 	printf("  %d bytes in all\n", stream_len);
-	int differ = 0;
 
 	get("/mib", 200);
-	for (int i = 0; i < 40; i++)
+	stream_len -= last_tx_len;	/* the first segment is lost */
+	cli_rcv_nxt -= last_tx_len;
+	for (int i = 0; i < (UIP_RTO + 2) * UIP_RTO_PERIODS; i++)
 		run_periodic(1);
-	CHECK(body_is_dump(finish(200)), "mib_slow_reader: a small window and pauses change nothing");
+	CHECK(body_is_dump(finish(200)), "mib_slow_reader: a small window, pauses and a lost segment change nothing");
 
 	get("/mib", MSS_FULL);
 	client_ack(MSS_FULL);
 	client_send(TCP_RST | TCP_ACK, NULL, 0);
-	CHECK(exporter_closed() && stream_len < CELL(PORTS, 0), "mib_disconnect: a reset in the middle frees the exporter's connection");
+	CHECK(exporter_closed() && !body_is_dump((char *)stream + body_offset()), "mib_disconnect: a reset in the middle frees the exporter's connection");
 	cli_sport++;
 	get("/mib?target=sw", MSS_FULL);
 	CHECK(body_is_dump(finish(MSS_FULL)), "mib_query: the next request starts from the top, and a query is ignored");
 
-	differ = 0;
+	int differ = 0;
 	for (int i = 0; i < 3; i++) {	/* the first counter, one in the middle, the last */
 		bad_port = MACHINE_MIN_PORT + i * (PORTS - 1) / 2;
 		bad_counter = i * (COUNTERS - 1) / 2;
@@ -295,7 +292,8 @@ int main(void)
 	put(SLOTS - 1, MACHINE_MIN_PORT + 1, 300, false);
 	get("/fdb", MSS_FULL);
 	body = finish(MSS_FULL);
-	CHECK(!memcmp(stream, "HTTP/1.1 200 OK\r\n", 17) && body_is_table(body), "fdb_entries: MAC, VLAN, port and type of each entry, up to the last index");
+	CHECK(!memcmp(stream, "HTTP/1.1 200 OK\r\n", 17) && strstr((char *)stream, "\r\nContent-Type: text/plain\r\n\r\n")
+	      && body_is_table(body), "fdb_entries: MAC, VLAN, port and type of each entry, up to the last index");
 
 	table_reset();
 	put(0x123, CPU_LOGICAL_PORT, 1, true);
