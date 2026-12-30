@@ -12,14 +12,14 @@ assert.deepEqual(plain(saved), ['port 1 100m full', 'port 8 auto', 'port 1 duple
 saved = context.mergeConf(saved, ['port 1 duplex full']);
 assert.deepEqual(plain(saved), ['port 1 100m full', 'port 8 auto', 'port 1 duplex full']);
 saved = context.mergeConf(saved, ['port 1 auto']);
-assert.deepEqual(plain(saved), ['port 8 auto', 'port 1 auto']);
+assert.deepEqual(plain(saved), ['port 1 auto', 'port 8 auto']);
 console.log('Port speed/duplex configuration replay order passed');
 saved = context.mergeConf(['port 1 100m full', 'port 8 auto'], ['port 1 fc off']);
 assert.deepEqual(plain(saved), ['port 1 100m full', 'port 8 auto', 'port 1 fc off']);
 saved = context.mergeConf(saved, ['port 1 auto']);
-assert.deepEqual(plain(saved), ['port 8 auto', 'port 1 fc off', 'port 1 auto']);
+assert.deepEqual(plain(saved), ['port 1 auto', 'port 8 auto', 'port 1 fc off']);
 saved = context.mergeConf(saved, ['port 1 fc on']);
-assert.deepEqual(plain(saved), ['port 8 auto', 'port 1 auto', 'port 1 fc on']);
+assert.deepEqual(plain(saved), ['port 1 auto', 'port 8 auto', 'port 1 fc on']);
 console.log('Pause configuration persists independently of the speed');
 saved = context.mergeConf(['poe port 2 on', 'poe port 3 on', 'port 8 auto'], ['poe port 2 off']);
 assert.deepEqual(plain(saved), ['poe port 3 on', 'port 8 auto', 'poe port 2 off']);

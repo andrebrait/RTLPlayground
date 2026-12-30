@@ -2614,11 +2614,15 @@ var CONF_CMDS = [
     /^lldp\s+tlv\s+(portdesc|syscap|mgmt|pvid|macphy|lag|mfs)\s+(on|off)$/,
     /^bw\s+(in|out)\s+\d+\s+\S+$/,
     /^storm\s+\d+\s+(bcast|mcast|ucast|umcast)\s+(off|\d+\s+(pps|kbps))$/,
-    /^acl\s+\d{1,2}\s+\S.*$/, /^acl\s+meter\s+\d{1,2}\s+\d+\s+(kbps|pps)\s+\d+(\s+ifg)?$/,
-    /^acl\s+field\s+\d{1,2}\s+off(\s+\d{1,3})?$/, /^acl\s+field\s+\d{1,2}\s+(raw|llc|ipv4|arp|ipv6|ip|l4)\s+\d{1,3}$/,
-    /^acl\s+default\s+(permit|drop(\s+\d)+)$/, /^acl\s+counter\s+\d{1,2}\s+(mode\s+(bytes|packets)|width\s+(32|64))$/,
+    /^acl\s+\d{1,2}\s+\S.*$/,
+    /^acl\s+meter\s+\d{1,2}\s+\d+\s+(kbps|pps)\s+\d+(\s+ifg)?$/,
+    /^acl\s+field\s+\d{1,2}\s+(off(\s+\d{1,3})?|(raw|llc|ipv4|arp|ipv6|ip|l4)\s+\d{1,3})$/,
+    /^acl\s+default\s+(permit|drop(\s+\d)+)$/,
+    /^acl\s+counter\s+\d{1,2}\s+(mode\s+(bytes|packets)|width\s+(32|64))$/,
     /^acl\s+gpio\s+([0-3]\s+(on|off)|polarity\s+(high|low))$/,
-    /^dhcp\s+snooping\s+(on|off)$/, /^dhcp\s+snooping\s+trust(\s+\d)+$/, /^dhcp\s+snooping\s+trust\s+none$/,
+    /^dhcp\s+snooping\s+(on|off)$/,
+    /^dhcp\s+snooping\s+trust(\s+\d)+$/,
+    /^dhcp\s+snooping\s+trust\s+none$/,
 ];
 
 function isConfCmd(line) {
@@ -6370,6 +6374,7 @@ function mergeConf(base, texts) {
                 conf.push(line);
                 return;
             }
+            if ((m = line.match(/^acl counter (\d{1,2}) /))) line = "acl counter " + ((+m[1]) & ~1) + line.slice(m[0].length - 1);
             if ((m = line.match(/^ingress (.+)$/))) {
                 if (/^[tua]$/.test(m[1])) {
                     drop(/^ingress /);
@@ -6422,19 +6427,22 @@ function mergeConf(base, texts) {
                     break;
                 }
             }
+            var at = conf.length,
+                mg = /^vlan \d{1,4} mgmt$/.test(line);
             for (var j = 0; j < CONF_OVERWRITE.length; j++) {
                 var rx = CONF_OVERWRITE[j];
                 if (rx.test(line)) {
                     var key = line.match(rx)[0];
-                    conf = conf.filter(function(item) {
-                        return !(item === key || (item.indexOf(key + " ") === 0 &&
-                            !/\smgmt$/.test(item) && item.indexOf(key + " name ") !== 0 && item.indexOf(key + " lldp ") !== 0 && item.indexOf(key + " fc ") !== 0));
+                    conf = conf.filter(function(item, i) {
+                        var hit = item === key || (mg && /^vlan \d{1,4} mgmt$/.test(item)) || (item.indexOf(key + " ") === 0 &&
+                            !/\smgmt$/.test(item) && item.indexOf(key + " name ") !== 0 && item.indexOf(key + " lldp ") !== 0 && item.indexOf(key + " fc ") !== 0);
+                        if (hit && i < at) at = i;
+                        return !hit;
                     });
                     break;
                 }
             }
-            if (/^vlan \d{1,4} mgmt$/.test(line)) drop(/^vlan \d{1,4} mgmt$/);
-            conf.push(line);
+            conf.splice(at, 0, line);
         });
     });
     // Reserve explicit ACL meters before storm control allocates from the shared pool.
