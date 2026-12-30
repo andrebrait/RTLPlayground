@@ -63,8 +63,8 @@ static uint8_t m_starts(__code const char *s)
 	return 1;
 }
 
-/* Is the request "GET /fdb " or "GET /metrics", the latter with or without a
- * query, followed by a space? Sets m_what; a "mib=1" parameter in the query
+/* Is the request "GET /fdb" or "GET /metrics", with or without a query,
+ * followed by a space? Sets m_what; a "mib=1" parameter in the query
  * adds the MIB families. Reads uip_appdata itself, keeps its counters in XDATA
  * and returns a byte, not a bool built from && and ||: each of those costs
  * internal RAM. */
@@ -74,7 +74,7 @@ static uint8_t m_request(void)
 	__xdata const uint8_t *p = uip_appdata;
 
 	m_what = METRICS_FDB;
-	if (m_starts("GET /fdb "))
+	if (m_starts("GET /fdb ") || m_starts("GET /fdb?"))
 		return 1;
 	m_what = METRICS_PLAIN;
 	if (!m_starts("GET /metrics"))

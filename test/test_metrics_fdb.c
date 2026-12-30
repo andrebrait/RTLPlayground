@@ -283,6 +283,9 @@ int main(void)
 	CHECK(strstr(body, " d\n") && !strstr(body, "end "), "fdb_table_stuck: a table that stops answering ends the reply without the end line");
 	table_reset();
 
+	put(9, MACHINE_MIN_PORT, 1, false);
+	get("/fdb?target=sw", MSS_FULL);
+	CHECK(body_is_table(finish(MSS_FULL)), "fdb_query: a query is ignored, as /metrics ignores unknown ones");
 	get("/fdbx", MSS_FULL);
 	finish(MSS_FULL);
 	CHECK(!memcmp(stream, "HTTP/1.1 404", 12), "fdb_other_path: a longer path is not /fdb");
