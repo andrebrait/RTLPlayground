@@ -23,7 +23,7 @@ extern uint16_t slen;
 extern uint8_t  vlan_names[VLAN_NAMES_SIZE];
 extern uint16_t vlan_ptr;
 extern uint16_t management_vlan;
-extern uint32_t uptime_secs;
+extern uint32_t second_counter;
 extern const struct machine machine;
 
 /* The response body: what follows the blank line after the header. */
@@ -134,6 +134,7 @@ static void t_l2(void)
 	put(0x010, 0x01, 1, 4, false);
 	put(0x020, 0x02, 2, CPU_LOGICAL_PORT, true);
 	put(0x8f0, 0x03, 1, 7, false);
+	hw_reg_set(RTL837x_TBL_DATA_0, 1u << 18);
 	send_l2(0);
 	CHECK(count("\"mac\":") == 4, "three entries, and the first one again: that repeat is how the page sees the wrap");
 	CHECK(count("\"idx\":\"0010\"") == 2 && strstr(body(), "\"idx\":\"0010\"}]"), "the repeat closes the list");
@@ -213,6 +214,27 @@ static void t_l2_page(void)
 	CHECK(pages == 2, "in two pages");
 	CHECK(biggest <= TCP_OUTBUF_SIZE, "no page outgrows outbuf");
 	CHECK(balanced(), "every page is valid JSON");
+}
+
+extern uint8_t flash_image[CONFIG_LEN];
+extern uint32_t flash_bytes_read;
+
+static void t_config(void)
+{
+	char cfg[301];
+
+	printf("[test] /config reads the flash a chunk at a time\n");
+	for (int i = 0; i < 300; i++)
+		cfg[i] = (i % 20 == 19) ? '\n' : 'a' + i % 20;
+	cfg[300] = 0;
+	memset(flash_image, 0, sizeof(flash_image));
+	memcpy(flash_image, cfg, 300);
+	hw_reset(); out_reset();
+	flash_bytes_read = 0;
+	send_config();
+	printf("      %u bytes read from the flash\n", (unsigned)flash_bytes_read);
+	CHECK(!strcmp(body(), cfg), "the configuration is sent up to its NUL");
+	CHECK(flash_bytes_read <= 2 * 256 + 300, "two chunks are scanned for the NUL, then the text is read");
 }
 
 static void t_status_macs(void)
@@ -323,10 +345,7 @@ static void t_defaults(void)
 	send_defaults();
 	CHECK(has("{\"lldp\":false,\"ports\":[{\"port\":") && has(",\"lldp\":true,\"en\":true"),
 	      "LLDP off, every port permitted, copper ports up");
-	if (machine.n_10g)
-		CHECK(!has("\"eee\":"), "mixed-speed EEE defaults stay unknown: CLI and boot use different advertisements");
-	else
-		CHECK(has("\"eee\":true"), "EEE-on default may be pruned when CLI and boot advertise the same speeds");
+	CHECK(has("\"eee\":true"), "EEE-on default may be pruned: CLI and boot advertise the same speeds");
 	CHECK(slen <= TCP_OUTBUF_SIZE && balanced(), "valid JSON that fits the buffer");
 }
 
@@ -354,7 +373,7 @@ static void t_info_mapping(void)
 {
 	printf("[test] /information.json carries the uptime and no chip port mapping\n");
 	hw_reset(); out_reset();
-	uptime_secs = 0x00012345;
+	second_counter = 0x00012345;
 	send_basic_info();
 	CHECK(has("\"uptime\":\"0x00012345\""), "uptime in seconds as eight hex digits");
 	CHECK(!has("\"logPort\""), "every API port number is physical: the chip port mapping is gone");
@@ -479,6 +498,7 @@ int main(void)
 	t_pause_set();
 	t_shapes();
 	t_eee_set();
+	t_config();
 	printf("\n%d checks, %d failed\n", tests_run, tests_failed);
 	return tests_failed ? 1 : 0;
 }

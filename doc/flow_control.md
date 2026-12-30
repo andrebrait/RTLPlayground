@@ -5,12 +5,13 @@ link uses pause only where the link partner offers it as well.
 
 ```
 port <n> fc on|off       # advertise pause on a copper port, or not
-port <n> show            # ends with "Pause negotiated: TX RX", "TX", "RX" or "none"
+port <n> show            # RTL837x: ends with "Pause negotiated: TX RX", "TX", "RX" or "none"
 ```
 
 Switching a port renegotiates its link, which drops it for a moment. Asking for
 the setting the port already has changes nothing and keeps the link up. The
-choice is kept when the speed or duplex of the port changes later.
+choice is kept when the speed or duplex of the port changes later. An SFP port
+refuses the command.
 
 ## Web interface
 
@@ -32,10 +33,10 @@ linked at marked in the colour of its tile in the port strip.
 SFP ports have no autonegotiated pause and no EEE, so they cannot be switched;
 the page still shows the pause directions their MAC reports as negotiated.
 
-All settings of the page are a draft until Apply. Apply sends, for each port
-that was changed, the whole state the page shows, so the port ends up as
-displayed. This renegotiates the link of every changed port, even when only its
-name or MTU changed. The commands are listed above the Apply button before they
+All settings of the page are a draft until Apply. For each changed port, Apply
+sends the settings that make the port match what the page shows. A new speed,
+flow control or EEE setting renegotiates the link; a new name or MTU does not.
+The commands are listed above the Apply button before they
 are sent. Leaving the page with changes that were not applied asks first.
 
 Settings made on the page or on the console are kept only once the
@@ -50,7 +51,7 @@ configuration is saved.
 | `fc` | 0 pause and 1 asymmetric pause advertised, 2 and 3 the same offered by the link partner, 4 TX and 5 RX negotiated (`PAUSE_*` in `rtl837x_pause.h`) |
 | `eee` (copper only) | 0-4 EEE advertised at 100M, 1G, 2.5G, 5G and 10G, 5-9 the same advertised by the link partner, 10 EEE in use (`EEE_*` in `httpd/page_impl.h`) |
 
-The registers involved:
+The registers involved on the RTL837x:
 
 | Register | What it holds |
 |---|---|

@@ -25,11 +25,10 @@
 #define NTP_SEND	2
 #define NTP_WAIT	3
 
-extern __xdata uint8_t sfr_data[4];
+extern __xdata uint32_t second_counter;
 
 __xdata struct ntp_state ntp_state;
 __xdata uip_ipaddr_t ntp_ip;
-__xdata uint32_t ntp_now;
 __xdata uint32_t ntp_t;
 __xdata uint16_t ntp_year;
 __xdata uint8_t  ntp_mon, ntp_mday, ntp_hour, ntp_min, ntp_sec, ntp_wday, ntp_mlen;
@@ -42,8 +41,7 @@ static __code const char ntp_default_server[] = "pool.ntp.org";
 
 static uint32_t ntp_uptime(void) __reentrant
 {
-	read_reg_timer(&ntp_now);
-	return ntp_now;
+	return second_counter;
 }
 
 

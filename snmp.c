@@ -507,7 +507,7 @@ static bool value(void)
 		uint16_t end = pos;
 		put('0' + index);
 		put(' ');
-		if (machine.is_sfp[port]) {
+		if (port_to_sds_usage(port) == SDS_SFP) {
 			put('P');
 			put('F');
 			put('S');

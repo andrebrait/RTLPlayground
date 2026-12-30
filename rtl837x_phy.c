@@ -14,6 +14,7 @@
 #include "rtl837x_sfr.h"
 #include "rtl837x_regs.h"
 #include "rtl837x_phy.h"
+#include "rtl837x_pins.h"
 #include "phy.h"
 #include "machine.h"
 #include "timer.h"
@@ -61,6 +62,29 @@ __code const uint16_t rtl8224_sds0_setttings[42] = {
 	0, 0
 };
 
+// Reset all external phys when a reset_pin is assigned.
+void hardware_reset_external_phys(void) __banked
+{
+	for (uint8_t sds = 0; sds < 2; sds++) {
+		if (machine.sds_settings[sds].usage == SDS_EPHY) {
+			uint8_t reset = machine.sds_settings[sds].sds_settings_t.ephy.reset_pin;
+			if (reset != GPIO_NA) {
+				print_string("Reset ext phy attached to serdes: "); print_byte(sds); write_char('\n');
+				// Make pin output and value low.
+				gpio_output_setup(reset, 0);
+				delay(4);
+				// Set reset high
+				gpio_output(reset, 1);
+			}
+		}
+    }
+
+	// We assume that RTL8373 is always paired with RTL8224.
+	// Timestamp reset-time-window, in this reset-time-window, PHY should become accessible again.
+	if (machine_detected.isRTL8373)
+		timer_set(&rtl8224_release, RTL8224_RELEASE_TICKS);
+}
+
 void rtl8224_phy_enable(void) __banked
 {
 	uint16_t pval;
@@ -89,10 +113,9 @@ void rtl8224_phy_enable(void) __banked
 }
 
 
-void phy_config_8261(uint8_t phy, uint8_t sds) __banked
+void phy_config_8261(uint8_t phy) __banked
 {
 	print_string("phy_config_8261: phy "); print_byte(phy);
-	print_string(" sds "); print_byte(sds); write_char('\n');
 	phy_write(phy, PHY_MMD30, 0x141, 0x80aa);  // P000008.1e000141:80aa P000008.1e000143:8c07 p031e.0143:0c07
 	phy_write(phy, PHY_MMD30, 0x143, 0x8c07);
 	phy_read(phy, PHY_MMD30, 0x143);
@@ -135,12 +158,18 @@ void phy_config_8261(uint8_t phy, uint8_t sds) __banked
 	phy_write(phy, PHY_MMD30, 0x00c2, 0x880d); // p031e.00c2:880d P000008.1e0000c2:880d
 	phy_write(phy, PHY_MMD30, 0x03f1, 0x0072); // p031e.03f1:0072 P000008.1e0003f1:0072
 	phy_write(phy, PHY_MMD30, 0x02a2, 0x0010); // p031e.02a2:0010 P000008.1e0002a2:0010
-	phy_write(phy, PHY_MMD30, 0x00c1, 0x0127); // p031e.00c1:0127 P000008.1e0000c1:0127
-	phy_write(phy, PHY_MMD30, 0x00c1, 0x0167); // p031e.00c1:0127 P000008.1e0000c1:0167
 
-	sds_write_v(sds, 0x21, 0x00, 0x4096); // Q002100:4906
-	sds_write_v(sds, 0x36, 0x05, 0x4000); // Q003605:4000
-	sds_write_v(sds, 0x1f, 0x02, 0x001f); // Q001f02:001f
+	// Apply Serdes settings
+	uint8_t sds = phy == MAC_SDS1;
+	__code const struct phy_settings_rtl8261be * setting = (__code const struct phy_settings_rtl8261be *)machine.sds_settings[sds].sds_settings_t.ephy.settings;
+	if (setting) {
+		uint8_t rtl8261_sds_inv = 0x00;
+		if (setting->serdes_hso_inv)
+			rtl8261_sds_inv |= RTL8261_HSO_INV;
+		if (setting->serdes_hsi_inv)
+			rtl8261_sds_inv |= RTL8261_HSI_INV;
+		phy_modify(phy, PHY_MMD30, PHY_MMD30_SDS_GLOBAL_CFG, RTL8261_HSO_INV | RTL8261_HSI_INV, rtl8261_sds_inv);
+	}
 
 	phy_read(phy, 0x01, 0x0000);
 	print_phy_data(); // p0301.0000:2040
@@ -148,13 +177,7 @@ void phy_config_8261(uint8_t phy, uint8_t sds) __banked
 	phy_write(phy, 0x01, 0x0000, 0x2040);  // P000008.01000000:2040
 	delay(20);
 
-	sds_write_v(sds, 0, 0, 0x1603); // Q000000:1603
-	delay(20);
-	sds_write_v(sds, 0, 0, 0x1601); // Q000000:1601
-	delay(20);
-	sds_write_v(sds, 0, 0, 0x1603); //Q000000:1603
-	delay(20);
-	// r6330:00005555 R6330-00005555 r7b20:000003ed R7b20-000003ed
+	// // r6330:00005555 R6330-00005555 r7b20:000003ed R7b20-000003ed
 	print_string("\r\nphy_config_8261 done\n");
 }
 
@@ -163,6 +186,13 @@ void phy_config(uint8_t phy) __banked
 {
 	print_string("\r\nphy_config: ");
 	write_char('0' + phy);
+	print_string(", PHY_ID: 0x");
+	phy_read(phy, PHY_MMD_AN, 02);
+	print_byte(SFR_DATA_8);
+	print_byte(SFR_DATA_0);
+	phy_read(phy, PHY_MMD_AN, 03);
+	print_byte(SFR_DATA_8);
+	print_byte(SFR_DATA_0);
 
 	delay(20);
 	// PHY configuration: External 8221B?
@@ -217,29 +247,42 @@ void phy_config(uint8_t phy) __banked
 }
 
 
-void rtl8224_wait_ready(void) __banked
-{
-	do {
-		rtl8224_read_reg_u16(RTL837X_REG_CHIP_ID + 1);
-		if (SFR_DATA_U16 == 0x8224)
-			return;
-	} while (!timer_expired(&rtl8224_release));
-	print_string("\r\nRTL8224 not responding\r\n");
-}
-
 void phy_config_8224(void) __banked
 {
 	uint16_t pval;
 	uint16_t tries;
+
 	print_string("\r\nphy_config_8224 called\r\nRTL8224 ID: ");
 
-	// Print RTL8224 chip id
-	rtl8224_read_reg_u16(RTL837X_REG_CHIP_ID + 1);
+	// Tries to access the PHY after a hardware reset and readout the PHYID.
+	// PHY should be accessible within the reset-time-window.
+	// Errors out when time-window passed, or PHYID is wrong after the time-window.
+	while(1) {
+		rtl8224_read_reg_u16(RTL837X_REG_CHIP_ID + 1);
+		if (SFR_DATA_U16 == 0x8224)
+			break;
+		if (timer_expired(&rtl8224_release)) {
+			if (SFR_DATA_U16 == 0xFFFF) {
+				print_string("\r\nRTL8224 not responding\r\n");
+			} else {
+				print_short(SFR_DATA_U16);
+				print_string("\r\nInvalid RTL8224 PHY ID!\r\n");
+			}
+			return;
+		}
+	}
 	print_short(SFR_DATA_U16);
 	rtl8224_read_reg_u16(RTL837X_REG_CHIP_ID);
 	print_byte(SFR_DATA_U16 >> 8);
 	print_byte(SFR_DATA_U16);
 	write_char('\n');
+
+	if (machine_detected.isN) {
+		// RTL8224: Serdes 0 RX PN swap for 64B/66B
+		// We assume that RTL8373N always paired with RTL8224N.
+		// This sds register value is 0x0000 at reset, so only write to it.
+		RTL8224_SDS_WRITE(0, 6, 2, 0x2000);
+	}
 
 	// p001e.7b20:0bff R02f8-00000bff R02f4-00000bed P000001.1e007b20:0bed
 	phy_read(RTL8224_PHY_ID, PHY_MMD30, 0x7b20);
@@ -280,10 +323,12 @@ void phy_set_speed(void) __banked
 	uint16_t v;
 
 	print_string("Setting port "); print_phys_port(phy_settings.port);
-	if (machine.n_10g && phy_settings.port == 3)
-		phy_settings.is10g_port = 1;
-	if (machine.n_10g == 2 && phy_settings.port == 8)
-		phy_settings.is10g_port = 1;
+	phy_settings.is10g_port = 0;
+	int8_t sds = port_to_sds(phy_settings.port);
+	if (sds >= 0 &&
+		machine.sds_settings[sds].usage == SDS_EPHY &&
+		get_phy_max_speed(machine.sds_settings[sds].sds_settings_t.ephy.type) == PHY_SPEED_10G)
+			phy_settings.is10g_port = 1;
 	if (phy_settings.speed == PHY_OFF) {
 		print_string(" to disabled");
 	} else {
@@ -338,8 +383,11 @@ void phy_set_speed(void) __banked
 			// bits 0-4: 0x1 (802.3 supported), bit 10: PAUSE, Extended Next Page format used
 			phy_write(phy_settings.port, PHY_MMD_AN, PHY_ANEG_ADV, 0x11e1 | pause);
 			// Multi-GBASE-TBASE-T AN Control 1 Register (MMD 7.0x0020)
-			// bit 14: SLAVE, bit 13: Multi-Port device, bit 8: 2.5GBit available, 1: LD
-			phy_write(phy_settings.port, PHY_MMD_AN, PHY_ANEG_MGBASE_CTRL, 0x6081);
+			// bit 14: MASTER (needs bit 15), bit 13: Multi-Port device, bit 12: 10G, bit 8: 5G, bit 7: 2.5G, bit 0: LD loop timing
+			if (phy_settings.is10g_port)
+				phy_write(phy_settings.port, PHY_MMD_AN, PHY_ANEG_MGBASE_CTRL, 0x7181);
+			else
+				phy_write(phy_settings.port, PHY_MMD_AN, PHY_ANEG_MGBASE_CTRL, 0x6081);
 			// GBCR (1000Base-T Control Register, MMD 31.0xA412)
 			if (phy_settings.is10g_port)
 				phy_modify(phy_settings.port, PHY_MMD31, PHY_MMD31_GBCR, 0x0000, 0x0e00);
@@ -378,22 +426,22 @@ void phy_set_speed(void) __banked
 			phy_write(phy_settings.port, PHY_MMD_AN, PHY_ANEG_ADV, 0x1001 | pause);
 			if (phy_settings.speed == PHY_SPEED_1G) {
 				// Multi-GBASE-TBASE-T AN Control 1 Register (MMD 7.0x0020)
-				// bit 14: SLAVE, bit 13: Multi-Port device, 1: LD Loop timin enableed
+				// bit 14: MASTER (needs bit 15), bit 13: Multi-Port device, bit 0: LD loop timing
 				phy_write(phy_settings.port, PHY_MMD_AN, PHY_ANEG_MGBASE_CTRL, 0x6001);
 				// GBCR (1000Base-T Control Register, MMD 31.0xA412)
 				phy_modify(phy_settings.port, PHY_MMD31, PHY_MMD31_GBCR, 0x0000, 0x0200);
 			} else if (phy_settings.speed == PHY_SPEED_2G5) {
 				// Multi-GBASE-TBASE-T AN Control 1 Register (MMD 7.0x0020)
-				// bit 14: SLAVE, bit 13: Multi-Port device, bit 8: 2.5GBit available, 1: LD Loop timin enableed
+				// bit 14: MASTER (needs bit 15), bit 13: Multi-Port device, bit 7: 2.5G, bit 0: LD loop timing
 				phy_write(phy_settings.port, PHY_MMD_AN, PHY_ANEG_MGBASE_CTRL, 0x6081);
 				// GBCR (1000Base-T Control Register, MMD 31.0xA412)
 				phy_modify(phy_settings.port, PHY_MMD31, PHY_MMD31_GBCR, 0x0200, 0x0000);
 			} else if (phy_settings.speed == PHY_SPEED_5G) {
-				phy_write(phy_settings.port, PHY_MMD_AN, PHY_ANEG_MGBASE_CTRL, 0x6081);
-				phy_modify(phy_settings.port, PHY_MMD31, PHY_MMD31_GBCR, 0x0400, 0x0000);
+				phy_write(phy_settings.port, PHY_MMD_AN, PHY_ANEG_MGBASE_CTRL, 0x6101);
+				phy_modify(phy_settings.port, PHY_MMD31, PHY_MMD31_GBCR, 0x0200, 0x0000);
 			} else if (phy_settings.speed == PHY_SPEED_10G) {
-				phy_write(phy_settings.port, PHY_MMD_AN, PHY_ANEG_MGBASE_CTRL, 0x6081);
-				phy_modify(phy_settings.port, PHY_MMD31, PHY_MMD31_GBCR, 0x0800, 0x0000);
+				phy_write(phy_settings.port, PHY_MMD_AN, PHY_ANEG_MGBASE_CTRL, 0x7001);
+				phy_modify(phy_settings.port, PHY_MMD31, PHY_MMD31_GBCR, 0x0200, 0x0000);
 			}
 		}
 		phy_write(phy_settings.port, PHY_MMD_AN, PHY_ANEG_CTRL, 0x3000);	// Enable AN
@@ -431,15 +479,15 @@ void phy_set_duplex(void) __banked
 	// Swap the duplex bit only: the rest of the advertisement, pause included, stays
 	if (v & 0x0060) {
 		if (phy_settings.duplex)
-			phy_modify(phy_settings.port, PHY_MMD_AN, PHY_ANEG_ADV, 0x0020, 0x0040);
+			phy_modify(phy_settings.port, PHY_MMD_AN, PHY_ANEG_ADV, 0x0060, 0x0040);
 		else
-			phy_modify(phy_settings.port, PHY_MMD_AN, PHY_ANEG_ADV, 0x0040, 0x0020);
+			phy_modify(phy_settings.port, PHY_MMD_AN, PHY_ANEG_ADV, 0x0060, 0x0020);
 	}
 	if (v & 0x0180) {
 		if (phy_settings.duplex)
-			phy_modify(phy_settings.port, PHY_MMD_AN, PHY_ANEG_ADV, 0x0080, 0x0100);
+			phy_modify(phy_settings.port, PHY_MMD_AN, PHY_ANEG_ADV, 0x0180, 0x0100);
 		else
-			phy_modify(phy_settings.port, PHY_MMD_AN, PHY_ANEG_ADV, 0x0100, 0x0080);
+			phy_modify(phy_settings.port, PHY_MMD_AN, PHY_ANEG_ADV, 0x0180, 0x0080);
 	}
 	// Restart AN
 	phy_write(phy_settings.port, PHY_MMD_AN, PHY_ANEG_CTRL, 0x3000);
@@ -675,4 +723,20 @@ void rtl8224_sds_write(uint16_t sds_cmd, __xdata uint16_t value) __banked
 	do {
 		rtl8224_read_reg_u16(RTL837X_SDS_INDACS_CMD);
 	} while (SFR_DATA_8 & 0x80);
+}
+
+// Return the max PHY speed.
+uint8_t get_phy_max_speed(enum phy_type phytype) __banked
+{
+	switch(phytype) {
+		case RTL8224:
+		case RTL8221B:
+			return PHY_SPEED_2G5;
+			break;
+		case RTL8261BE:
+			return PHY_SPEED_10G;
+			break;
+	}
+
+	return PHY_SPEED_2G5;
 }

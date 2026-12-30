@@ -173,7 +173,7 @@ static void scenario_rexmit(void)
 	cli_rcv_nxt -= original_len;
 	fills_before = fills;
 	last_tx_len = 0;
-	run_periodic(UIP_RTO + 2);
+	run_periodic((UIP_RTO + 2) * UIP_RTO_PERIODS);
 	same = last_tx_len == original_len && !memcmp(last_tx, original, original_len);
 	CHECK(fills == 2 && original[0] == 'b' && same && fills == fills_before,
 	      "metrics_rexmit_resends_same_bytes: a lost segment is resent, not regenerated");
@@ -309,7 +309,7 @@ static void scenario_small_segments(uint16_t mss, uint16_t window, const char *w
 	stream_len -= original_len;
 	cli_rcv_nxt -= original_len;
 	last_tx_len = 0;
-	run_periodic(UIP_RTO + 2);
+	run_periodic((UIP_RTO + 2) * UIP_RTO_PERIODS);
 	same = original_len == 300 && last_tx_len == original_len &&
 	       !memcmp(last_tx, original, original_len);
 	printf("  (%s)\n", what);

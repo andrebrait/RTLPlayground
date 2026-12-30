@@ -20,13 +20,16 @@
 #include "rtl837x_bandwidth.h"
 #include "rtl837x_init.h"
 #include "rtl837x_lldp.h"
+#include "rtl837x_meter.h"
 #include "rtl837x_cabletest.h"
+#include "rtl837x_serdes.h"
 #include "dhcp.h"
 #include "cmd_parser.h"
 #include "cmd_editor.h"
 #include "uip/uipopt.h"
 #include "uip/uip.h"
 #include "uip/uip_arp.h"
+#include "uip/uip-split.h"
 #include "machine.h"
 #include "phy.h"
 #include "syslog.h"
@@ -108,12 +111,13 @@ __code const uint8_t netmask[] = { 255, 255, 255, 0};
 
 __xdata struct uip_eth_addr uip_ethaddr;
 
+__xdata uint32_t second_counter;	/* only handle_tick() writes it, so main-context readers need no EA bracket */
+
 volatile __xdata uint32_t ticks;
 #ifdef SNMP
 #include "snmp.h"
 extern volatile __xdata uint32_t snmp_uptime;
 #endif
-__xdata uint32_t uptime_secs;	/* only handle_tick() writes it, so main-context readers need no EA bracket */
 __xdata uint8_t arp_age_secs;
 extern __xdata struct dhcp_state dhcp_state;
 
@@ -483,7 +487,7 @@ char strcmp(__xdata const uint8_t *a, __code const uint8_t *b)
 
 /*
  * True when b is a prefix of a. Unlike strcmp() the byte after the match is not
- * compared, and unlike is_word_x() it need not be a separator.
+ * compared, and unlike is_word() it need not be a separator.
  */
 bool strstart(__xdata const uint8_t *a, __code const uint8_t *b)
 {
@@ -826,6 +830,35 @@ void sds_write_v(uint8_t sds_id, uint8_t page, uint8_t reg, uint16_t v)
 #endif
 
 
+/*
+ * Read a SerDes register in the SoC
+ * Input must be: sds_id = 0/1, page < 128,  reg <= 0xff
+ * The result is in SFR A6 and A7 (SFR_DATA_8, SFR_DATA_0)
+ */
+void sds_modify(uint8_t sds_id, uint8_t page, uint8_t reg, uint16_t mask, uint16_t set)
+{
+#ifdef REGDBG
+	print_string("q"); print_byte(sds_id); print_byte(page); print_byte(reg);
+#endif
+	SFR_93 = reg;			// 93
+	SFR_94 = page << 1 | sds_id;	// 94
+	SFR_EXEC_GO = SFR_EXEC_READ_SDS;
+	do {
+	} while (SFR_EXEC_STATUS != 0);
+
+#ifdef REGDBG
+	write_char(':'); print_byte(SFR_DATA_8); print_byte(SFR_DATA_0); write_char(' ');
+#endif
+	uint16_t val = SFR_DATA_U16;
+	val &= ~mask;
+	val |= set;
+	SFR_DATA_U16 = val;
+	SFR_EXEC_GO = SFR_EXEC_WRITE_SDS;
+	do {
+	} while (SFR_EXEC_STATUS != 0);
+}
+
+
 void print_sfr_data(void)
 {
 	write_char('0');
@@ -893,14 +926,6 @@ void cpy_4(__xdata uint8_t dest[], __xdata uint8_t source[])
 	for (uint8_t i = 0; i < 4; i++)
 		dest[i] = source[i];
 }
-
-
-/* Seconds since boot */
-void read_reg_timer(__xdata uint32_t * tmr)
-{
-	*tmr = uptime_secs;
-}
-
 
 // Delay for given number of ticks without doing housekeeping
 void delay(uint16_t t)
@@ -1009,7 +1034,7 @@ void handle_rx(void)
 			} else if (lacpEnabled && uip_buf[5] == 0x02) {
 				lacp_in();
 			}
-		} else if (lldp_enabled && lldp_in()) {
+		} else if (lldp_enabled && lldp_receive()) {
 		} else if (igmpEnabled && uip_buf[0] == 0x01 && uip_buf[1] == 0x00 && uip_buf[2] == 0x5e // IPv4-MC packet?
 			&& igmp_packet_handler()) {
 			if (uip_len) {
@@ -1029,7 +1054,7 @@ void handle_rx(void)
 				rx_gateway = (((uint8_t)NTOHS(ETH_IN->rtl_tag.pmask)) & 0x0f) + 1;
 			uip_arp_arpin();
 			if (uip_len) {
-			    tcpip_output();
+				tcpip_output();
 			}
 		} else if (ETH_IN->ether_type == HTONS(0x0800)) { // IPv4
 			rx_ingress = ((uint8_t)NTOHS(ETH_IN->rtl_tag.pmask)) & 0x0f;
@@ -1043,9 +1068,7 @@ void handle_rx(void)
 #endif
 				uip_rx_ip_input();
 			if (uip_len) {
-				// Add ethernet frame
-				uip_arp_out();
-				tcpip_output();
+				uip_split_output();
 			}
 		} else {
 #ifdef RXTXDBG
@@ -1064,8 +1087,7 @@ void handle_tx(void)
 #ifdef RXTXDBG
 			write_char('.'); print_short(i);
 #endif
-			uip_arp_out();
-			tcpip_output();
+			uip_split_output();
 		}
 	}
 	for(uint8_t i = 0; i < UIP_UDP_CONNS; i++) {
@@ -1127,9 +1149,10 @@ void handle_button(void)
 	if (button_last != button_pressed)
 	{
 		print_string(button_pressed ? "Button pressed\n" : "Button released\n");
-		uint8_t diff_sec_counter = (uint8_t)uptime_secs - button_sec_counter_last;
+		uint8_t curr_sec_counter = second_counter & 0xff;
+		uint8_t diff_sec_counter = curr_sec_counter - button_sec_counter_last;
 		button_last = button_pressed;
-		button_sec_counter_last = uptime_secs;
+		button_sec_counter_last = curr_sec_counter;
 
 		if (!button_pressed)
 		{
@@ -1181,8 +1204,10 @@ void check_links(void)
 	link_changed = ((uint16_t)sfr_data[2] << 8) | sfr_data[3];
 	REG_SET(RTL837X_ISR_INT_PORT_LINK_CHG, 0x3ff);
 	EX0 = 1;
-	reg_read_m(RTL837X_REG_LINKS_89);
-	__xdata uint8_t linkbits_p89 = sfr_data[3];
+	reg_read(RTL837X_REG_LINKS_89);
+	__xdata uint8_t linkbits_p89 = SFR_DATA_0;
+
+	__xdata uint8_t change_sds[2] = { SDS_OFF, SDS_OFF };
 
 	reg_read_m(RTL837X_REG_LINKS);
 	if (cmp_4(sfr_data, linkbits_last) || (linkbits_p89 != linkbits_last_p89)) {
@@ -1193,24 +1218,59 @@ void check_links(void)
 		print_byte(linkbits_last_p89); print_byte(linkbits_last[0]); print_byte(linkbits_last[1]);
 		print_byte(linkbits_last[2]); print_byte(linkbits_last[3]);
 		print_string(">\n");
-		linkbits_last_p89 = linkbits_p89;
-		if (!machine_detected.isRTL8373 && machine.n_sfp != 2) {
-			uint8_t p5 = sfr_data[2] >> 4;
-			uint8_t p5_last = linkbits_last[2] >> 4;
-			cpy_4(linkbits_last, sfr_data);
-			// Handle link change of the RTL8221 PHY, adjust SDS mode, RTL8261BE always uses SDS_QXGMII
-			if (!machine.n_10g && p5_last != p5) {
-				if (p5 == 0x5)	// 2.5GBit Mode
-					sds_config(0, SDS_HISGMII);
-				else		// 1GBit and 100Mbit
-					sds_config(0, SDS_SGMII);
+
+		for (uint8_t port = 0; port < CPU_LOGICAL_PORT; port++) {
+			// Skip unused ports
+			if (machine.log_to_phys_port[port] == NOP)
+				continue;
+			uint8_t new;
+			uint8_t old;
+			if (port < 8) {
+				uint8_t idx = port >> 1;
+				new = sfr_data[3-idx];
+				old = linkbits_last[3-idx];
+			} else {
+				new = linkbits_p89;
+				old = linkbits_last_p89;
 			}
-			if (machine.n_10g)
-				sds_config(0, SDS_QXGMII);
-			if (machine.n_10g == 2)
-				sds_config(1, SDS_QXGMII);
-		} else {
-			cpy_4(linkbits_last, sfr_data);
+			if (port & 1) {
+				new = (new << 4) | (new >> 4);
+				old = (old << 4) | (old >> 4);
+			}
+			new &= 0x0F;
+			old &= 0x0F;
+
+			uint8_t diff = new ^ old;
+			bool change = diff != 0;
+
+			if (change) {
+				print_phys_port(port);
+				if (port_to_sds_usage(port) == SDS_EPHY) {
+					print_string(" EPHY");
+					// RTL8221B need a SDS mode change for 2.5G-bit.
+					uint8_t sds = port == MAC_SDS1;
+					if (machine.sds_settings[sds].sds_settings_t.ephy.type == RTL8221B) {
+						print_string(" RTL8221B");
+						if (new == 0x05)
+							change_sds[sds] = SDS_2G5_SGMII;
+						else if (old == 0x05)
+							change_sds[sds] = SDS_SGMII;
+					}
+				}
+
+				write_char(':');
+				print_byte(old);
+				write_char('>');
+				print_byte(new);
+				write_char('\n');
+			}
+		}
+		cpy_4(linkbits_last, sfr_data);
+		linkbits_last_p89 = linkbits_p89;
+
+		for (uint8_t sds = 0; sds < 2; sds++) {
+			if (change_sds[sds] != SDS_OFF)
+				sds_pcs_config(sds, change_sds[sds], true);
 		}
 	}
 #endif
@@ -1227,7 +1287,7 @@ static void handle_tick(void)
 #ifdef DEBUG
 		print_string("  Tick counter: "); print_long(ticks); write_char('\n');
 #endif
-		uptime_secs++;
+		second_counter++;
 
 		// Check for button presses once a second
 		handle_button();
@@ -1244,7 +1304,7 @@ static void handle_tick(void)
 		}
 
 #ifdef DEBUG
-		print_long(uptime_secs);
+		print_long(second_counter);
 		write_char('\n');
 #endif
 	}
@@ -1713,9 +1773,8 @@ void main(void)
 	if (machine.isRTL8373 != machine_detected.isRTL8373) {
 		print_string("INCORRECT MACHINE!");
 	}
-	if (machine_detected.isRTL8373) {
-		rtl8224_enable();  // Power on the RTL8224
-	}
+
+	hardware_reset_external_phys();
 #endif
 
 	// Print SW version
@@ -1775,8 +1834,6 @@ void main(void)
 #if SOC_FAMILY == RTL837X
 	REG_SET(RTL837X_PIN_MUX_2, 0x0); // Disable pins for ACL
 	init_smi();
-	if (machine_detected.isRTL8373)
-		rtl8224_wait_ready();
 
 	rtl8373_revision();
 #endif
@@ -1789,10 +1846,7 @@ void main(void)
 #if SOC_FAMILY == RTL836X
 	rtl8370_init();
 #else
-	if (machine_detected.isRTL8373)
-		rtl8373_init();
-	else
-		rtl8372_init();
+	rtl837x_init();
 #endif
 	delay(1000);
 
@@ -1828,6 +1882,9 @@ void main(void)
 #endif
 	httpd_init();
 	lldp_init();
+#if SOC_FAMILY == RTL837X
+	meter_init();
+#endif
 
 	management_vlan = 1; // Default management VLAN is 1
 

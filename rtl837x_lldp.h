@@ -153,7 +153,7 @@ void lldp_tick(void) __banked;
 void lldp_send(void) __banked;
 void lldp_resend(void) __banked;
 void lldp_shutdown(uint16_t ports) __banked;
-bool lldp_in(void) __banked;
+bool lldp_receive(void) __banked;
 void lldp_neighbors_to_html(void) __banked;
 void lldp_show(void) __banked;
 void lldp_set_addresses(void) __banked;

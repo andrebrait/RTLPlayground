@@ -62,7 +62,7 @@ device simulator is provided, which runs entirely under Linux as a local webserv
 
 Install the following particular build requisites (Debian 12/13):
 ```
-sudo apt install make gcc g++ pkg-config bison flex libboost-dev patch bzip2 curl xxd python-is-python3 libjson-c-dev zlib1g-dev
+sudo apt install make gcc g++ pkg-config bison flex libboost-dev patch bzip2 curl xxd jq python-is-python3 libjson-c-dev zlib1g-dev
 ```
 
 The first `make` downloads SDCC 4.6.0, applies the fixes in `sdcc/` and builds it into
@@ -71,7 +71,11 @@ and 4.6.0 miscompile parts of this code, see [SDCC bug #4153](https://sourceforg
 and [#4154](https://sourceforge.net/p/sdcc/bugs/4154/); both fixes are in SDCC trunk since
 r17039. The third patch is for [#4070](https://sourceforge.net/p/sdcc/bugs/4070/), where the
 assembler drops the top byte of a `__sfr32` address list; it is proposed upstream and lets
-`SFR_DATA_U32` be used again. To use an SDCC you installed yourself instead, run `make CC=sdcc ...`.
+`SFR_DATA_U32` be used again. The fourth patch lets the rule for `mcs51.lib` create its output
+directory, after a parallel build of the toolchain failed with that directory missing; SDCC
+trunk no longer has that makefile. The fifth patch is for [#4366](https://sourceforge.net/p/sdcc/bugs/4366/),
+where a parallel build of the toolchain can fail on a missing `bfd.h`; its fix is in SDCC
+trunk since r17587. To use an SDCC you installed yourself instead, run `make CC=sdcc ...`.
 
 <details>
 <summary>If using Docker (click to expand)</summary>
@@ -125,7 +129,8 @@ docker run --rm -p 8081:8081 -v $(pwd):/workspace rtlplayground-dev \
 Edit `config.txt` on your host, then re-run `make` — the
 source directory is mounted into the container, so changes take effect
 immediately. To build for a different machine, pass `MACHINE=<name>`, which
-selects `machine/<name>.c` (see [Adding a new device](doc/adding-a-device.md)).
+selects the matching entry in `machine/machines.json` (see
+[Adding a new device](doc/adding-a-device.md)).
 
 </details>
 
@@ -135,9 +140,19 @@ Pass the machine that matches your device, for example:
 ```
 make MACHINE=DEFAULT_8C_1SFP
 ```
-The name selects the board definition `machine/<name>.c`; `make` without a
-`MACHINE` value stops with an error listing what is expected. If your board is
-not in the list yet, see [Adding a new device](doc/adding-a-device.md).
+The name selects the matching entry in `machine/machines.json`, which contains
+the `friendly_name` and PCB source; `make` without a `MACHINE` value stops with
+an error listing what is expected. If your board is not in the list yet, see
+[Adding a new device](doc/adding-a-device.md).
+
+To build a generic image directly from a PCB definition, pass its source name
+without the `.c` extension:
+```
+make PCB=PCB_K0402W_V2_0
+```
+This selects `machine/pcb/PCB_K0402W_V2_0.c` and uses
+`GENERIC_PCB_K0402W_V2_0` as the machine name. Specify only one of `PCB` or
+`MACHINE`.
 
 To embed a machine-specific startup configuration, pass `CONFIG`:
 ```
@@ -259,6 +274,10 @@ Go to "Firmware update" tab, select the correct file.
 > [!CAUTION]
 > Check one more time that your device matches the machine type before flashing.
 > Be sure you have a backup of the original firmware before diving in RTLPlayground.
+
+Many stock firmwares offer no way to download their own image. If yours does
+not and the vendor does not publish one, the only backup is a dump taken with
+an SPI clamp before installing (see 5).
 
 Finally, push the Upload File Button and you're done !
 

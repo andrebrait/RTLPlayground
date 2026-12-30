@@ -33,7 +33,7 @@ void cmd_editor_init(void) __banked
 
 /*
  * Allows editing the current command line held in cmd_buffer[CMD_BUF_SIZE] by
- * identifying new characters typed or escape sequences in the
+ * identifying new characters typed or up to 4-byte escape sequences in the
  * serial buffer ring sbuf[SBUF_SIZE].
  * Upon detecting new characters or escape sequences, the cmd_buffer and the
  * representation of the command line in the terminal are updated.
@@ -44,7 +44,7 @@ void cmd_editor_init(void) __banked
  */
 void cmd_edit(void) __banked
 {
-	while (l != sbuf_ptr) {
+	while (l != sbuf_ptr && !cmd_available) {
 		if (sbuf[l] >= ' ' && sbuf[l] < 127) { // A printable character, copy to command line
 			// Reserve one byte for the terminating NUL written on Enter. When the
 			// line is full, drop the character but still fall through to advance the
@@ -65,30 +65,20 @@ void cmd_edit(void) __banked
 					editor_write_char('\010'); // BS works like cursor-left
 			}
 		} else if (sbuf[l] == '\033') { // ESC-Sequence
-			// Consume exactly one sequence: ESC [ <params> <final 0x40-0x7e>, ESC O <x> or a
-			// lone ESC (Alt-key). Only ESC[A-D and ESC[3~ act, the rest is dropped. An
-			// incomplete sequence returns and is resumed by the next call.
-			uint8_t s = (sbuf_ptr - l) & SBUF_MASK; // Bytes buffered, from the ESC
-			uint8_t f = 0; // Final byte of a CSI sequence
-			if (s < 2)
-				return;
-			if (sbuf[(l + 1) & SBUF_MASK] == 'O') {
-				if (s < 3)
-					return;
-				s = 3;
-			} else if (sbuf[(l + 1) & SBUF_MASK] == '[') {
-				uint8_t j = 2;
-				while (j < s && ((f = sbuf[(l + j) & SBUF_MASK]) < 0x40 || f > 0x7e))
-					j++;
-				if (j < s)
-					s = j + 1;
-				else if (s < SBUF_SIZE - 1) // Incomplete, wait for more
-					return;
-				// else: ring full without a final byte, discard it all
-			} else {
-				s = 1;
+			static __xdata uint8_t seq_len, seq_type, i;
+			seq_len = (sbuf_ptr - l) & SBUF_MASK;
+			seq_type = sbuf[(l + 1) & SBUF_MASK];
+			if (seq_len < 2)
+				break;
+			if (seq_type != '[' && seq_type != 'O') {
+				l++;
+				l &= SBUF_MASK;
+				continue;
 			}
-			if (s == 4 && f == '~' && sbuf[(l + 2) & SBUF_MASK] == '3') { // DEL
+			if (seq_len < 3)
+				break;
+			if (seq_len >= 4
+				   && sbuf[l] == '\033' && sbuf[(l + 1) & SBUF_MASK] == '[' && sbuf[(l + 2) & SBUF_MASK] == '3' && sbuf[(l + 3) & SBUF_MASK] == '~') { // DEL
 				if (cursor < cmd_line_len) {
 					editor_write_char('\033'); editor_write_char('['); editor_write_char('1'); editor_write_char('P'); // Delete to end of line
 					cmd_line_len--;
@@ -102,7 +92,7 @@ void cmd_edit(void) __banked
 				l += 4;
 				l &= SBUF_MASK;
 				continue;
-			} else if (s == 3 && f == 'D') { // <CURSOR-LEFT>
+			} else if (sbuf[l] == '\033' && sbuf[(l + 1) & SBUF_MASK] == '[' && sbuf[(l + 2) & SBUF_MASK] == 'D') { // <CURSOR-LEFT>
 				if (cursor) {
 					editor_write_char('\010'); // BS works like cursor-left
 					cursor--;
@@ -110,7 +100,7 @@ void cmd_edit(void) __banked
 				l += 3;
 				l &= SBUF_MASK;
 				continue;
-			} else if (s == 3 && f == 'C') { // <CURSOR-RIGHT>
+			} else if (sbuf[l] == '\033' && sbuf[(l + 1) & SBUF_MASK] == '[' && sbuf[(l + 2) & SBUF_MASK] == 'C') { // <CURSOR-RIGHT>
 				if (cursor < cmd_line_len) {
 					editor_write_char('\033'); editor_write_char('['); editor_write_char('C');
 					cursor++;
@@ -118,10 +108,12 @@ void cmd_edit(void) __banked
 				l += 3;
 				l &= SBUF_MASK;
 				continue;
-			} else if (s == 3 && f == 'A') { // <CURSOR-UP>
-				for (uint8_t i = 0; i < cmd_line_len; i++)
-					current_cmdline[i] = cmd_buffer[i];
-				current_cmdline[cmd_line_len] = 0;
+			} else if (sbuf[l] == '\033' && sbuf[(l + 1) & SBUF_MASK] == '[' && sbuf[(l + 2) & SBUF_MASK] == 'A') { // <CURSOR-UP>
+				if (history_editptr == 0xffff) {
+					for (uint8_t i = 0; i < cmd_line_len; i++)
+						current_cmdline[i] = cmd_buffer[i];
+					current_cmdline[cmd_line_len] = 0;
+				}
 				__xdata uint16_t p;
 				if (history_editptr == 0xffff)
 					p = (cmd_history_ptr - 2) & CMD_HISTORY_MASK;
@@ -151,7 +143,7 @@ void cmd_edit(void) __banked
 				l += 3;
 				l &= SBUF_MASK;
 				continue;
-			} else if (s == 3 && f == 'B') { // <CURSOR-DOWN>
+			} else if (sbuf[l] == '\033' && sbuf[(l + 1) & SBUF_MASK] == '[' && sbuf[(l + 2) & SBUF_MASK] == 'B') { // <CURSOR-DOWN>
 				if (history_editptr != 0xffff) {
 					__xdata uint16_t p = (history_editptr + 2) & CMD_HISTORY_MASK;
 					// Move cursor to beginning of line
@@ -194,8 +186,21 @@ void cmd_edit(void) __banked
 				l += 3;
 				l &= SBUF_MASK;
 				continue;
-			} else { // Anything else: consume it
-				l += s;
+			} else { // An unknown or not yet complete Escape sequence
+				i = 2;
+				if (seq_type == '[') {
+					while (i < seq_len && sbuf[(l + i) & SBUF_MASK] >= ' '
+					       && sbuf[(l + i) & SBUF_MASK] < '@')
+						i++;
+				}
+				if (i == seq_len) {
+					if (seq_len != SBUF_MASK)
+						break;
+					// A full ring takes no more: drop the endless sequence
+				} else if (sbuf[(l + i) & SBUF_MASK] >= ' ') {
+					i++;
+				}
+				l += i;
 				l &= SBUF_MASK;
 				continue;
 			}
@@ -209,14 +214,11 @@ void cmd_edit(void) __banked
 				for (uint8_t i = cursor; i <= cmd_line_len; i++)
 					editor_write_char('\010');
 				cursor--;
-				for (uint8_t i = cursor; i <= cmd_line_len; i++)
+				for (uint8_t i = cursor; i < cmd_line_len; i++)
 					cmd_buffer[i] = cmd_buffer[i+1];
 				cmd_line_len--;
 			}
 		}
-		// If the command buffer is currently in use, we cannot copy to it
-		if (cmd_available)
-			break;
 		// Check whether return was pressed:
 		if (sbuf[l] == '\n' || sbuf[l] == '\r') {
 			editor_write_char('\n');

@@ -100,7 +100,7 @@ static void ua_caps(void);
 #define UNIFI_SLOTS		(FLASH_SECTOR_SIZE / UNIFI_SLOT)
 #define UNIFI_FLASH_TRIES	3	/* then a broken flash is left alone */
 
-extern __xdata uint32_t uptime_secs;
+extern __xdata uint32_t second_counter;
 extern __code const struct machine machine;
 extern __xdata struct flash_region_t flash_region;
 extern __xdata uint8_t sfr_data[4];
@@ -233,7 +233,7 @@ static void u_mac(__xdata char sep)
 static void u_done(void)
 {
 	unifi.phase = U_IDLE;
-	unifi.next = uptime_secs + unifi.interval;
+	unifi.next = second_counter + unifi.interval;
 }
 
 /* Ends a failed inform. The caller has let go of the connection. */
@@ -457,9 +457,9 @@ static void u_counter(__code const char *__xdata name, __xdata uint8_t k, __xdat
 
 /* The port table, numbered by front-panel port: the controller keys every
  * port setting on port_idx. log_to_phys_port, despite its name, maps an
- * ASIC port to its front-panel number, and 0 marks an unused port. On the
+ * ASIC port to its front-panel number, and NOP marks an unused port. On the
  * RTL837x, ASIC port 8 and, on an RTL8372, port 3 are the 10G lanes: an
- * SFP+ cage, or copper when the board has 10G PHYs (n_10g). Duplex is not
+ * SFP+ cage, or copper when the board has 10G PHYs (RTL8261BE). Duplex is not
  * reported: the RTL837x status the firmware reads has no duplex bit. */
 static void u_port_entry(void)
 {
@@ -483,13 +483,13 @@ static void u_port_entry(void)
 		u_c(',');
 	u_s("{\"port_idx\":");
 	u_dec(machine.log_to_phys_port[u_ph]);
-	if (machine.is_sfp[u_ph])
+	if (port_to_sds_usage(u_ph) == SDS_SFP)
 		u_s(",\"media\":\"SFP+\",\"speed_caps\":288");
 #if SOC_FAMILY == RTL836X
 	else
 		u_s(",\"media\":\"GE\",\"speed_caps\":1048623");
 #else
-	else if (machine.n_10g && (u_ph == 8 || (u_ph == 3 && !machine.isRTL8373)))
+	else if (port_is_10g(u_ph))
 		u_s(",\"media\":\"GE\",\"speed_caps\":1049064");	/* 100M to 10G */
 	else
 		u_s(",\"media\":\"GE\",\"speed_caps\":1048682");	/* 10M to 2.5G */
@@ -514,7 +514,7 @@ static void u_port_entry(void)
 	if (u_isup)
 		u_s(",\"is_uplink\":true");
 	/* EEE is offered on copper ports while ports are applied */
-	if ((ua_imask & UA_PORTS) && !machine.is_sfp[u_ph])
+	if ((ua_imask & UA_PORTS) && port_to_sds_usage(u_ph) != SDS_SFP)
 		u_s(",\"port_caps\":1");
 	if (u_up)
 		u_s(",\"up\":true");
@@ -617,7 +617,7 @@ static void u_build(void)
 	u_dec(unifi.port);
 	u_x(unifi.path);
 	u_s("\",\"uptime\":");
-	u_dec(uptime_secs);
+	u_dec(second_counter);
 	u_s(",\"cfgversion\":\"");
 	if (unifi.cfgver[0])
 		u_x(unifi.cfgver);
@@ -652,7 +652,7 @@ static void u_lldp(void)
 	for (u_nb = lldp_nb; u_nb < lldp_nb + LLDP_NB_MAX; u_nb++) {
 		if (!u_nb->ttl || u_nb->chassis_subtype != LLDP_CHASSIS_ID_TLV_SUBTYPE
 		    || u_nb->chassis_len != 6 || u_nb->port > MACHINE_MAX_PORT
-		    || !machine.log_to_phys_port[u_nb->port])
+		    || machine.log_to_phys_port[u_nb->port] == NOP)
 			continue;
 		if (u_cnt++)
 			u_c(',');
@@ -688,7 +688,7 @@ static uint8_t u_ports(void)
 		u_ph++;
 		return 0;
 	}
-	while (u_ph <= MACHINE_MAX_PORT && !machine.log_to_phys_port[u_ph])
+	while (u_ph <= MACHINE_MAX_PORT && machine.log_to_phys_port[u_ph] == NOP)
 		u_ph++;
 	if (u_ph <= MACHINE_MAX_PORT) {
 		u_port_entry();
@@ -1302,7 +1302,7 @@ static void u_decrypted(void)
 	/* After a change the controller expects the next inform at once; other
 	 * replies, such as commands not handled here, wait the interval */
 	if (u_dirty && !ua_defer)
-		unifi.next = uptime_secs;	/* deferred VLANs come again at the interval */
+		unifi.next = second_counter;	/* deferred VLANs come again at the interval */
 	if (ua_busy)
 		unifi.phase = U_APPLY;
 }
@@ -1329,7 +1329,7 @@ void unifi_tick(void) __banked
 		return;
 	switch (unifi.phase) {
 	case U_IDLE:
-		if (uptime_secs < unifi.next || dns_state.status == DNS_PENDING)
+		if (second_counter < unifi.next || dns_state.status == DNS_PENDING)
 			return;
 		if (unifi.adopted && !unifi.booted) {
 			/* One flash write per boot keeps the IVs unique */
@@ -1392,7 +1392,7 @@ void unifi_tick(void) __banked
 		ua_busy = 0;
 		unifi.phase = U_IDLE;
 		if (!ua_defer)
-			unifi.next = uptime_secs;	/* report the cfgversion at once */
+			unifi.next = second_counter;	/* report the cfgversion at once */
 		return;
 	case U_PORTS:
 		if (!u_ports())

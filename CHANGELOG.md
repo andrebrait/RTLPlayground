@@ -36,7 +36,7 @@
     The UI hides unsupported 2.5G controls; custom advertisements are
     displayed without silently replacing them. Saved duplex changes retain the
     speed command they modify.
-    EEE and flow control use the shared Ports page and `/status.json` fields:
+    EEE and flow control use the shared Ports page and `/ports.json` fields:
     EEE sets native PHY advertisement and MAC capability for 100M/1G, and
     `port <port> fc on|off` sets symmetric pause, both reporting negotiated state;
     the link partner's EEE abilities remain unavailable. EEE is on by default for
@@ -242,8 +242,8 @@
   same time.
 
 - Devices
-  - The TL-SG108PE V5 board definition is named after its PCB marking: `machine/pcb/2060500741.c`
-    and `2060500741_init.c`, which `MACHINE=TPLINK_TL_SG108PE_V5` links to, documented in
+  - The TL-SG108PE V5 board definition is named after its PCB marking: `machine/pcb/2060500741.c`,
+    which `MACHINE=TPLINK_TL_SG108PE_V5` selects, documented in
     `doc/devices/2060500741.md`. The web UI and `/information.json` report the PCB as `2060500741`
     instead of `unknown`. `tools/check_device_docs.py` accepts RTL8370 as `MACHINE_CHIPSET`.
 - Web UI
@@ -253,7 +253,7 @@
   - Saving to flash leaves out `port <n> on|off`, `eee on|off <n>`, `port <n> lldp permit|block`
     and `lldp on|off` when their last line sets what the switch starts with, together with every
     earlier line for that setting, so switching a setting back lets the default apply again. The
-    defaults are build-time values in `machine_defaults.h`, which a machine header may override;
+    defaults are build-time values in `machine_defaults.h`, which a build may override with `-D`;
     the boot code sets them and `/defaults.json` reports them. Flow control, MTU, SFP ports, and
     lines that speed, duplex or qualified `eee` lines depend on are always kept. EEE commands on
     mixed-speed boards are also retained because boot and CLI advertisement defaults differ.
@@ -271,7 +271,7 @@
     auto-negotiation is on. `/lldp.json` has them as `mau` and `aneg`, and
     `lldp show` prints `mau <type>`, followed by `auto` when it is on.
 - HTTP
-  - `/status.json` carries the flow control (`fc`) and EEE (`eee`) state of every port; `/eee.json` is gone.
+  - `/ports.json` carries the flow control (`fc`) and EEE (`eee`) state of every port; `/eee.json` is gone.
   - The chip port of each front-panel port moved from `logPort` in every `/status.json` entry to one
     `logPort` array in `/information.json`.
 
@@ -317,11 +317,21 @@
   - Reject extra arguments to `igmp on`, `igmp off` and `igmp show` before
     changing state or accessing the ASIC.
 
+- 10G RJ45 ports (RTL8261BE)
+  - On the Hasivo S600WP-4GT-2XGT-SE the ports linked but received nothing. They now receive at 1G,
+    2.5G, 5G and 10G.
+  - New machine field `rtl8261_sds_inv` for the RTL8261BE SerDes lane polarity (MMD30 0xc1,
+    `PHY_MMD30_SDS_GLOBAL_CFG`, flags `RTL8261_HSO_INV` and `RTL8261_HSI_INV`), set per board.
+    The ZX310S boards keep `RTL8261_HSI_INV` (0xc1 = 0x0167), the S600W(P)-4GT-2XGT-SE needs
+    `RTL8261_HSO_INV` (0x01a7) like its stock firmware.
+  - Hasivo S600W(P)-4GT-2XGT-SE: front ports 5 and 6 were swapped in the web interface and CLI.
+
 - Time
   - `rtl8372_init()` sets SDS 0 to SGMII as the stock firmware does. The masks were 0, so on RTL8372
     boards without 10G ports both SerDes stayed off, and with SDS 0 off `RTL837X_REG_SEC_COUNTER`
     does not hold a written value: NTP never retried after a failed first attempt at boot and
     froze the clock after a sync.
+  - Uptime stayed 0 with an empty SFP slot on SDS 0: SDS 0 now stays in SGMII instead of off.
 
 - Web UI
   - Keep an L2 entry visible when the switch rejects its deletion.
@@ -399,6 +409,10 @@
     storm-control collisions without changing existing rules or leaking reservations.
   - Place the shared meter allocator in BANK2 to avoid overflowing BANK3 when
     packaging firmware with the CI compiler.
+
+- 10G RJ45 ports (RTL8261BE)
+  - `port <n> auto` now advertises 5G and 10G on these ports, it left a 10G partner at 2.5G. The
+    forced 5G and 10G settings advertise their speed instead of 2.5G.
 
 ## Breaking changes
 

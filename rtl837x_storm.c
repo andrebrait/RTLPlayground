@@ -27,10 +27,16 @@ static void storm_midx_read(uint8_t port, __xdata uint8_t type)
 }
 
 
+static uint8_t storm_midx_meter(void)
+{
+	return (storm_w >> storm_shift) & 0x3f;
+}
+
+
 uint8_t storm_meter(uint8_t port, __xdata uint8_t type) __banked
 {
 	storm_midx_read(port, type);
-	return (storm_w >> storm_shift) & 0x3f;
+	return storm_midx_meter();
 }
 
 
@@ -39,8 +45,9 @@ uint8_t storm_set(uint8_t port, __xdata uint8_t type, __xdata uint32_t rate, __x
 	__xdata uint8_t idx;
 	__xdata uint8_t * __xdata r = (uint8_t *)&rate;
 
+	storm_midx_read(port, type);
 	if (reg_bit_test(RTL837X_STORM_CTRL + (type << 2), port))
-		idx = storm_meter(port, type);
+		idx = storm_midx_meter();
 	else if ((idx = meter_alloc()) == METER_NONE)
 		return 0;
 
@@ -62,7 +69,6 @@ uint8_t storm_set(uint8_t port, __xdata uint8_t type, __xdata uint32_t rate, __x
 	else
 		reg_bit_clear(RTL837X_METER_MODE + ((idx >> 5) << 2), idx & 0x1f);
 
-	storm_midx_read(port, type);
 	storm_w &= ~((uint32_t)0x3f << storm_shift);
 	storm_w |= (uint32_t)idx << storm_shift;
 	sfr_data[0] = storm_w >> 24;
@@ -80,7 +86,8 @@ void storm_off(uint8_t port, __xdata uint8_t type) __banked
 {
 	if (!reg_bit_test(RTL837X_STORM_CTRL + (type << 2), port))
 		return;
-	meter_release(storm_meter(port, type));
+	storm_midx_read(port, type);
+	meter_release(storm_midx_meter());
 	reg_bit_clear(RTL837X_STORM_CTRL + (type << 2), port);
 }
 

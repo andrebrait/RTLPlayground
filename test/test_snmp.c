@@ -22,7 +22,7 @@ const struct machine machine = {
 #else
     .log_to_phys_port = {8, 7, 6, 5, 4, 3, 2, 1},
 #endif
-    .is_sfp = {1}};
+    .sds_settings[0].usage = SDS_SFP};	/* logical 3, front panel 5 */
 #else
 extern const struct machine machine;
 #endif
@@ -468,7 +468,7 @@ static void udp_input_test(uint16_t port, uint8_t host)
 	h->destport = HTONS(161);
 	h->udplen = HTONS(req_len + 8);
 	memcpy(uip_buf + UIP_LLH_LEN + 28, req, req_len);
-	uip_len = req_len + 28;
+	uip_len = UIP_LLH_LEN + 28 + req_len;
 	uip_input();
 	CHECK(uip_len > 28 && h->destport == HTONS(port) && !memcmp(h->destipaddr, s, 4) &&
 		  h->srcport == HTONS(161) && !memcmp(h->srcipaddr, uip_hostaddr, 4),
@@ -747,10 +747,10 @@ int main(void)
 	CHECK(names[0][5] == 31, "OID numeric rather than BER byte ordering");
 	query_oid(1, 5, 0);
 	make_request(0xa0, 1);
-	query_oid(2, 2, 8);
+	query_oid(2, 2, 5);
 	make_request(0xa0, 1);
 	execute();
-	CHECK(result_type[0] == 4 && result_len[0] == 5 && !memcmp(result_data[0], "SFP 8", 5),
+	CHECK(result_type[0] == 4 && result_len[0] == 5 && !memcmp(result_data[0], "SFP 5", 5),
 	      "SFP is a physical interface, CPU excluded");
 	query_oid(2, 0, 0);
 	make_request(0xa0, 1);
@@ -908,7 +908,7 @@ int main(void)
 	make_request(0xa0, 1);
 	struct uip_udpip_hdr *h = (void *)(uip_buf + UIP_LLH_LEN);
 	h->udplen = HTONS(7);
-	uip_len = 28;
+	uip_len = UIP_LLH_LEN + 28;
 	h->len[0] = 0;
 	h->len[1] = 28;
 	uip_input();

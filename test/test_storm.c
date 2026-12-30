@@ -35,6 +35,7 @@ static void t_alloc(void)
 {
 	printf("[test] storm takes meters from the top as limits are set\n");
 	hw_reset();
+	meter_init();
 	CHECK(storm_set(3, 3, 1000, 0) && enabled(3, 3) && midx(3, 3) == 63 && rate(63) == 1000 && !pps(63),
 	      "the first limit takes meter 63");
 	CHECK(storm_set(6, 0, 500, 1) && enabled(6, 0) && midx(6, 0) == 62 && rate(62) == 500 && pps(62),
@@ -48,11 +49,15 @@ static void t_alloc(void)
 	CHECK(!enabled(3, 3) && enabled(4, 3), "off clears only its own enable bit");
 	CHECK(storm_set(1, 1, 100, 0) && midx(1, 1) == 63, "a freed meter is taken again");
 	storm_off(1, 1);
+	CHECK(storm_set(2, 2, 100, 0) && midx(2, 2) == 63, "and again by the next limit");
 	storm_off(1, 1);
-	CHECK(storm_set(2, 2, 100, 0) && midx(2, 2) == 63, "off on a limit that is already off frees nothing twice");
+	CHECK(storm_set(7, 0, 100, 0) && midx(7, 0) == 60 && rate(63) == 100 && enabled(2, 2),
+	      "off on a limit that is already off does not free the meter its successor holds");
 	storm_off(2, 2);
+	storm_off(7, 0);
 	storm_off(4, 3);
 	storm_off(6, 0);
+	CHECK(storm_set(8, 0, 100, 0) && midx(8, 0) == 63, "with every limit off the top meter is free again");
 }
 
 static void t_full(void)
@@ -61,6 +66,7 @@ static void t_full(void)
 
 	printf("[test] storm refuses a limit when no meter is free\n");
 	hw_reset();
+	meter_init();
 	for (m = 0; m < METERS; m++)
 		meter_claim(m);
 	CHECK(meter_alloc() == METER_NONE, "every meter is taken");

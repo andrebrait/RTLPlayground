@@ -21,6 +21,7 @@
 
 extern __code const struct machine machine;
 extern __xdata uint8_t sfr_data[4];
+extern __xdata uint32_t second_counter;
 
 __xdata uint8_t prometheus_enabled;
 __xdata bool metrics_more;
@@ -339,9 +340,9 @@ static uint8_t sfp_slot(void)
 {
 	__xdata uint8_t s;
 
-	if (!row || !machine.is_sfp[PORT])
+	if (!row || port_to_sds_usage(PORT) != SDS_SFP)
 		return 0xff;
-	s = machine.is_sfp[PORT] - 1;
+	s = port_to_sds(PORT);
 	return (sfp_pins_last & (1 << (s << 2))) ? 0xff : s;
 }
 
@@ -415,8 +416,7 @@ static void emit_row(void)
 		add_le32(sum.bytes, (__xdata uint8_t *)&ntp_state.utc, false);
 		add_le32(sum.bytes, (__xdata uint8_t *)&ntp_state.at, true);
 		if (f->kind == K_TIME) {
-			/* Uptime seconds, read as ntp_uptime() does. */
-			read_reg_timer(&v);
+			v = second_counter;
 			add_le32(sum.bytes, (__xdata uint8_t *)&v, false);
 		}
 		begin_sample();
@@ -532,7 +532,7 @@ static void emit_row(void)
 		return;
 	case K_SFP_LOS:
 		s = sfp_slot();
-		if (s == 0xff || machine.sfp_port[s].pin_los == GPIO_NA)
+		if (s == 0xff || machine.sds_settings[s].sds_settings_t.sfp.pin_los == GPIO_NA)
 			return;
 		v = !!(sfp_pins_last & (2 << (s << 2)));
 		break;
@@ -567,7 +567,8 @@ void metrics_fill(void) __banked
 	while (fam < (mib ? FAMILIES : MIB_FIRST)) {
 		if (metrics_len + METRICS_ROW_MAX > METRICS_BUF_SIZE)
 			return;
-		emit_row();
+		if (!row || machine.log_to_phys_port[PORT] != NOP)
+			emit_row();
 		if (++row > MACHINE_MAX_PORT - MACHINE_MIN_PORT + 1) {
 			row = 0;
 			typed = 0;

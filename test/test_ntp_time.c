@@ -17,7 +17,7 @@ __xdata uint8_t uip_flags;
 __xdata uint16_t uip_len;
 void dns_lookup(void) {}
 void print_ip(__xdata uint8_t *ip) { (void)ip; }
-void read_reg_timer(__xdata uint32_t *t) { *t = 0; }
+uint32_t second_counter;
 void timer_set(__xdata struct timer *t, clock_time_t interval) { (void)t; (void)interval; }
 int timer_expired(__xdata struct timer *t) { (void)t; return 0; }
 void uip_send(const void *data, uint16_t len) { (void)data; (void)len; }

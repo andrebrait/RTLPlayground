@@ -27,7 +27,7 @@
 #include "sfp.h"
 #include "dhcp.h"
 #include "syslog.h"
-#include "sessions.h"
+#include "httpd/sessions.h"
 #include "dns.h"
 #include "ntp.h"
 #ifdef UNIFI
@@ -54,9 +54,9 @@
 
 extern __code const struct machine machine;
 extern __xdata bool stp_enabled;
-extern __code const uint8_t log_to_phys_port[9];
 extern __xdata bool lldp_enabled;
 
+extern __xdata uint32_t second_counter;
 extern volatile __xdata uint32_t ticks;
 extern volatile __xdata uint8_t sfr_data[4];
 
@@ -281,12 +281,9 @@ uint8_t atoi_short(uint8_t idx)
  * Store the value in atoi_results_u8.
  */
 uint8_t cmd_parse_port(uint8_t idx) {
-	uint8_t port = cmd_buffer[idx] - '0' - 1;
-	if (port > 8)
-		return 0;
-
-	port = machine.phys_to_log_port[port];
-	if (!MACHINE_PORT_VALID(port))
+	uint8_t port = cmd_buffer[idx] - '0';
+	port = phys_to_log_port(port);
+	if ((int8_t)port < 0)
 		return 0;
 
 	atoi_results_u8 = port;
@@ -737,9 +734,9 @@ void parse_vlan(void)
 			port_l2_static_mgmt(uip_ethaddr.addr, management_vlan, false);
 			if (dhcp_state.state != DHCP_OFF)
 				dhcp_start();
-			if (!vlan_settings.vlan)
+			if (!vlan_settings.vlan) {
 				print_string("Management VLAN disabled\n");
-			else {
+			} else {
 				print_string("Management VLAN set to "); print_short(management_vlan); write_char('\n');
 			}
 			return;
@@ -749,7 +746,7 @@ void parse_vlan(void)
 		if (!vlan_settings.vlan)
 			goto err;
 
-		if (cmd_words_len == 3 && cmd_buffer[cmd_words_b[2]] == 'd') {
+		if (cmd_words_len == 3 && cmd_compare(2, "d")) {
 			vlan_delete(vlan_settings.vlan);
 			return;
 		}
@@ -906,9 +903,9 @@ void parse_ingress(void)
 				cmd_error("cannot set the ingress filter for port "); print_phys_port(log_port); write_char('\n');
 				return;
 			}
-			print_string("All ports ingress filter set to: ");
-			print_port_ingress_filter_mode(mode); write_char('\n');
 		}
+		print_string("All ports ingress filter set to: ");
+		print_port_ingress_filter_mode(mode); write_char('\n');
 	} else {
 		for(uint8_t w = 1; w < cmd_words_len; w++) {
 			idx = cmd_words_b[w];
@@ -1065,7 +1062,7 @@ void parse_port(void)
 	if (cmd_compare(2, "show")) {
 		print_string("Name: ");
 		print_string_x(port_names[phy_settings.port]);
-		if (!machine.is_sfp[phy_settings.port]) {
+		if (port_to_sds_usage(phy_settings.port) != SDS_SFP) {
 			phy_show(phy_settings.port);
 		} else {
 			write_char('\n');
@@ -1091,7 +1088,7 @@ void parse_port(void)
 		} else if (cmd_compare(3, "permit")) {
 			lldp_logical_port_status |= (uint16_t)1 << phy_settings.port;
 		} else {
-			print_string ("Unknown port <port> lldp [block|permit] command\n");
+			cmd_error("Unknown port <port> lldp [block|permit] command\n");
 		}
 	} else if (cmd_compare(2, "fc")) {
 		if (cmd_words_len == 4 && cmd_compare(3, "on"))
@@ -1101,7 +1098,7 @@ void parse_port(void)
 		else
 			cmd_error("port <port> fc on|off\n");
 #if SOC_FAMILY == RTL837X
-	} else if (machine.is_sfp[phy_settings.port]) {
+	} else if (port_to_sds_usage(phy_settings.port) == SDS_SFP) {
 		print_string(" is SFP no PHY information available.\n");
 #endif
 	} else if (cmd_compare(2, "cabletest")) {
@@ -1159,10 +1156,14 @@ void parse_port(void)
 		phy_set_speed();
 	} else if (cmd_compare(2, "duplex")) {
 		print_string(" DUPLEX\n");
-		if (cmd_compare(3, "full"))
+		if (cmd_compare(3, "full")) {
 			phy_settings.duplex = PHY_DUPLEX_FULL;
-		else
+		} else if (cmd_compare(3, "half")) {
 			phy_settings.duplex = PHY_DUPLEX_HALF;
+		} else {
+			cmd_error("Usage: port <port> duplex full|half\n");
+			return;
+		}
 		phy_set_duplex();
 	} else {
 		cmd_error("Unknown port command\n");
@@ -1234,14 +1235,19 @@ bool sfp_print_measurements(uint8_t sfp)
 void parse_sfp(void)
 {
 	uint8_t slot;
+	uint8_t port;
 
 	if (cmd_words_len != 1 && cmd_words_len != 3)
 		goto err;
 
 	if (cmd_words_len == 1) {
-		for (slot = 0; slot < machine.n_sfp; slot++) {
-			print_string("\nSlot "); write_char('1' + slot);
-			if (gpio_pin_test(machine.sfp_port[slot].pin_detect)) {
+		for (slot = 0; slot < 2; slot++) {
+			if (machine.sds_settings[slot].usage != SDS_SFP)
+				continue;
+
+			port = slot ? MAC_SDS1 : MAC_SDS0;
+			print_string("\nPort "); print_phys_port(port);
+			if (gpio_pin_test(machine.sds_settings[slot].sds_settings_t.sfp.pin_detect)) {
 				print_string(" - empty\n");
 				continue;
 			}
@@ -1257,19 +1263,20 @@ void parse_sfp(void)
 		}
 		return;
 	}
-	uint8_t idx = cmd_words_b[1];
-	uint8_t ret = atoi_byte(idx);
-	idx += ret;
-	slot = atoi_results_u8 - 1;
-	if (ret == 0 || !cmd_is_space(idx) || slot > 1) {
+	uint8_t ret = cmd_parse_port_separator(cmd_words_b[1]);
+	port = atoi_results_u8;
+	if (ret == 0) {
 		cmd_error("Illegal SFP slot number\n");
 		return;
 	}
-	if (slot >= machine.n_sfp) {
-		cmd_error("SFP slot not present\n");
+
+	int8_t sds = port_to_sds(port);
+	if (sds < 0 || machine.sds_settings[sds].usage != SDS_SFP) {
+		cmd_error("This is not SFP port\n");
 		return;
 	}
 
+	slot = (uint8_t)sds;
 	if (cmd_compare(2, "10g")) {
 		print_string(" 10G\n");
 		sfp_speed[slot] = SFP_SPEED_10G;
@@ -1292,7 +1299,7 @@ void parse_sfp(void)
 	handle_sfp();
 	return;
 err:
-	cmd_error("\nUsage:\n\tsfp\n\tsfp [1|2] [1g|2g5|10g]\n");
+	cmd_error("Usage:\n\ttsfp [<PORT> [1g|2g5|10g]]\n");
 }
 #endif
 
@@ -1674,8 +1681,6 @@ void parse_eee(void)
 #endif
 	__xdata uint8_t speed_word = 0;
 
-	if (machine.n_10g)
-		speed = EEE_10G;
 	// Check if word 2 is a speed (contains 'g' or 'm') or a port number
 	if (cmd_words_len >= 3) {
 		uint8_t idx = cmd_words_b[2];
@@ -1707,6 +1712,10 @@ void parse_eee(void)
 		cmd_error("Unexpected EEE argument\n");
 		return;
 	}
+#else
+	/* All ports: port_eee_enable_all() holds the slower ones at 2.5G */
+	if (port < 0 || port_is_10g(port))
+		speed = EEE_10G;
 #endif
 	// Parse speed if found
 	if (speed_word > 0) {
@@ -1802,6 +1811,9 @@ void parse_bw(void)
 		hex_size--;
 		*(((uint8_t *) &bw) + hex_size) = hexvalue[i++];
 	} while (hex_size);
+
+	if (bw < 16)
+		goto err;
 
 	if (is_in) {
 		bandwidth_ingress_set(port, bw);
@@ -1967,7 +1979,7 @@ void parse_session(void)
 		 * 65535; a zero-second timeout is not useful either, so both
 		 * tests are needed. */
 		if (!atoi_short(cmd_words_b[1]) || !atoi_results_short) {
-			print_string("Must be 1-65535 s\n");
+			cmd_error("Must be 1-65535 s\n");
 			return;
 		}
 		session_timeout = atoi_results_short;
@@ -2179,9 +2191,9 @@ void cmd_parser(void) __banked
 				}
 				write_char('\n');
 			} else {
-				if (dhcp_state.state)
-					dhcp_stop();
 				if (parse_ip(cmd_words_b[1]) != 0) {
+					if (dhcp_state.state)
+						dhcp_stop();
 					uip_ipaddr(&uip_hostaddr, ip[0], ip[1], ip[2], ip[3]);
 					print_string("Setting ip: ");
 					print_ip(ip); write_char('\n');
@@ -2689,11 +2701,9 @@ void health_show(void) __banked
 {
 	static __xdata struct uip_conn * __xdata health_conn;
 	__xdata uint8_t i;
-	__xdata uint32_t up;
 
 	print_string("up ");
-	read_reg_timer(&up);
-	print_long(up);
+	print_long(second_counter);
 	print_string(" ticks ");
 	print_long(ticks);
 	print_string(" loops ");

@@ -61,15 +61,22 @@ uint8_t *hex = (uint8_t *)hex_chars;
 #ifndef RTLP_TEST_IS8373
 #define RTLP_TEST_IS8373 1
 #endif
+#ifndef RTLP_TEST_BOARD	/* else the board's own PCB source is linked */
 const struct machine machine = {
 	.machine_name = "HOSTTEST",
-	.n_sfp = 0,
-#ifdef RTLP_TEST_N10G
-	.n_10g = RTLP_TEST_N10G,
-#endif
 	.log_to_phys_port = { 1, 2, 3, 4, 5, 6, 7, 8, 9 },
-	.phys_to_log_port = { 0, 1, 2, 3, 4, 5, 6, 7, 8 },
+	.sds_settings = {
+		{ .usage = SDS_EPHY, .sds_settings_t.ephy.type = RTL8224 },
+#ifdef RTLP_TEST_N10G
+		{ .usage = SDS_EPHY, .sds_settings_t.ephy.type = RTL8261BE },
+#else
+		{ .usage = SDS_EPHY, .sds_settings_t.ephy.type = RTL8221B },
+#endif
+	},
 };
+#else
+extern const struct machine machine;
+#endif
 struct machine_runtime machine_detected = { .isRTL8373 = RTLP_TEST_IS8373 };
 
 /* ---- firmware state the modules read or write ---- */
@@ -78,6 +85,7 @@ uint16_t slen;
 uint16_t management_vlan = 1;
 uint16_t cont_len;
 uint32_t cont_addr;
+uint32_t second_counter;
 uint8_t  vlan_names[VLAN_NAMES_SIZE];
 uint16_t vlan_ptr;
 uint8_t  sfp_pins_last = 0xff;
@@ -98,10 +106,20 @@ uint8_t lldp_tlv_mask;
 
 uip_ipaddr_t uip_hostaddr, uip_draddr, uip_netmask;
 struct uip_eth_addr uip_ethaddr = { .addr = { 0x02, 0x11, 0x22, 0x33, 0x44, 0x55 } };
-uint32_t uptime_secs;
 
 /* ---- leaf calls into subsystems not under test ---- */
-void     flash_read_bulk(uint8_t *dst) { (void)dst; }
+/* Like the driver, this leaves flash_region.len at what the last transfer
+ * carried (1 to 4 bytes), not at the length that was asked for. */
+uint8_t  flash_image[CONFIG_LEN];
+uint32_t flash_bytes_read;
+void     flash_read_bulk(uint8_t *dst)
+{
+	for (uint16_t i = 0; i < flash_region.len; i++)
+		dst[i] = flash_image[(flash_region.addr + i) % CONFIG_LEN];
+	flash_bytes_read += flash_region.len;
+	if (flash_region.len > 4)
+		flash_region.len = ((flash_region.len - 1) & 3) + 1;
+}
 const char *get_flash_size_str(void) { return "2M"; }
 uint8_t  sfp_read_reg(uint8_t slot, uint8_t reg) { (void)slot; (void)reg; return 0; }
 bool     gpio_pin_test(uint8_t pin) { (void)pin; return false; }

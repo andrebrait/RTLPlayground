@@ -70,6 +70,7 @@ static uint8_t pattern(uint32_t addr)
 
 volatile uint8_t sfr_data[4];
 volatile uint32_t ticks;
+uint32_t second_counter;
 uint8_t cmd_capture;
 uint8_t err_status;
 const uint8_t * const hex = (const uint8_t *)"0123456789abcdef";
@@ -85,8 +86,8 @@ static uint32_t config_erase_addr, config_write_addr;
 static int config_erases, config_writes;
 static uint8_t flash_written[1024];
 static size_t flash_written_len;
-static int flash_write_bad;
-static int flash_write_past_area;
+static uint32_t flash_written_base = FIRMWARE_UPLOAD_START;
+static int flash_write_bad, flash_writes_past_area;
 
 const char * const mime_strings[] = { "text/html", "image/svg+xml", "image/x-icon",
 			 "image/png", "text/javascript", "text/css", "text/plain" };
@@ -118,7 +119,7 @@ void flash_sector_erase(void)
 void flash_write_bytes(uint8_t *ptr)
 {
 	if (flash_region.addr + flash_region.len > (uint32_t)FIRMWARE_UPLOAD_START * 2)
-		flash_write_past_area = 1;
+		flash_writes_past_area = 1;
 	if (flash_region.addr < FIRMWARE_UPLOAD_START) {
 		config_writes++;
 		config_write_addr = flash_region.addr;
@@ -127,7 +128,12 @@ void flash_write_bytes(uint8_t *ptr)
 			memcpy(written_config, ptr, written_config_len);
 		return;
 	}
-	if (flash_region.addr != FIRMWARE_UPLOAD_START + flash_written_len ||
+	if (flash_region.addr + flash_region.len > (uint32_t)FIRMWARE_UPLOAD_START * 2
+	    || flash_region.addr >= (uint32_t)FIRMWARE_UPLOAD_START * 2) {
+		flash_writes_past_area++;
+		return;
+	}
+	if (flash_region.addr != flash_written_base + flash_written_len ||
 	    flash_region.len > sizeof(flash_written) - flash_written_len) {
 		flash_write_bad = 1;
 		return;
@@ -180,11 +186,10 @@ void reg_read_m(uint16_t reg) {(void)reg;sfr_data[0]=control_seconds>>24;sfr_dat
 void clear_command_history(void) { }
 static unsigned udp_dispatch_calls;
 static void (*httpd_tx_udp_app)(void);	/* scenario-installed application; NULL leaves the stub */
-void udp_callbacks(void) { udp_dispatch_calls++; if (httpd_tx_udp_app) httpd_tx_udp_app(); }
+static uint16_t udp_datalen;
+void udp_callbacks(void) { udp_dispatch_calls++; udp_datalen = uip_datalen(); if (httpd_tx_udp_app) httpd_tx_udp_app(); }
 void tcpip_output(void) { }
 void get_random_32(void) { }
-static uint32_t fake_now;
-void read_reg_timer(uint32_t *tmr) { *tmr = fake_now; }
 
 /* uip-conf.h asks uIP not to define the packet buffer: on the switch it lives
  * at a fixed XDATA address, so the bench provides the storage itself. */
@@ -257,6 +262,7 @@ static uint32_t cli_rcv_nxt;	/* next sequence number we expect */
 static uint16_t cli_window;	/* what we advertise */
 static uint16_t cli_mss = MSS_FULL;	/* the MSS option of our SYN */
 static uint16_t cli_sport = 40000, cli_dport = 80;
+static uint16_t cli_urgp;	/* urgent pointer, sent when TCP_URG is set */
 
 static uint8_t stream[STREAM_MAX];	/* bytes accepted from the server */
 static int stream_len;
@@ -364,6 +370,8 @@ static void client_send(uint8_t flags, const char *payload, int plen)
 	TCPH->wnd[0] = (uint8_t)(cli_window >> 8);
 	TCPH->wnd[1] = (uint8_t)(cli_window & 0xff);
 	TCPH->tcpchksum = 0;
+	TCPH->urgp[0] = (uint8_t)(cli_urgp >> 8);
+	TCPH->urgp[1] = (uint8_t)(cli_urgp & 0xff);
 
 	if (hlen == 24) {
 		uint8_t *opt = &uip_buf[UIP_LLH_LEN + 40];
@@ -374,7 +382,7 @@ static void client_send(uint8_t flags, const char *payload, int plen)
 	if (plen > 0)
 		memcpy(&uip_buf[UIP_LLH_LEN + 20 + hlen], payload, plen);
 
-	uip_len = 20 + hlen + plen;
+	uip_len = UIP_LLH_LEN + 20 + hlen + plen;
 	uip_input();
 	trace("input");
 	cli_seq += plen;
@@ -524,7 +532,7 @@ static void scenario_empty_asset(void)
 	session_start(MSS_FULL);
 	strcpy(session_id, "0123456789ab");
 	session_timeout = 200;
-	fake_now = last_session_use[0] = 0;
+	second_counter = last_session_use[0] = 0;
 	client_send(TCP_ACK | TCP_PSH, get, sizeof(get) - 1);
 	drain(MSS_FULL);
 	CHECK(stream_contains("HTTP/1.1 200 OK\r\n"),
@@ -533,6 +541,27 @@ static void scenario_empty_asset(void)
 	      "empty asset: response has no body");
 	CHECK(!stream_contains("Content-Encoding: gzip\r\n"),
 	      "empty asset: raw bytes have no gzip header");
+}
+
+static void scenario_request_with_handshake_ack(void)
+{
+	uip_init();
+	httpd_init();
+	authenticated = 1;
+
+	cli_seq = 1000;
+	cli_rcv_nxt = 0;
+	cli_window = MSS_FULL;
+	stream_len = 0;
+	last_tx_len = 0;
+
+	client_send(TCP_SYN, NULL, 0);
+	request_file(MSS_FULL);
+	drain(MSS_FULL);
+	report("request with the handshake ACK");
+
+	CHECK(stream_len >= body_offset() + FILE_LEN && first_body_mismatch() == -1,
+	      "handshake: a request in the segment that completes it is answered");
 }
 
 /* The client stops draining, so the window in the ACK is smaller than the
@@ -572,7 +601,7 @@ static void scenario_growing_window(void)
 static void scenario_rexmit_after_shrink(void)
 {
 	uint8_t original[MSS_FULL + 64];
-	int original_len, same = 1;
+	int original_len, early, same = 1;
 
 	session_start(MSS_FULL);
 	request_file(MSS_FULL);
@@ -592,7 +621,9 @@ static void scenario_rexmit_after_shrink(void)
 	memset(&uip_buf[UIP_LLH_LEN + 40], 0xaa, MSS_FULL);
 
 	last_tx_len = 0;
-	run_periodic(UIP_RTO + 2);
+	run_periodic(UIP_RTO * UIP_RTO_PERIODS);
+	early = last_tx_len;
+	run_periodic(2 * UIP_RTO_PERIODS);
 
 	if (last_tx_len != original_len || memcmp(last_tx, original, original_len))
 		same = 0;
@@ -602,6 +633,7 @@ static void scenario_rexmit_after_shrink(void)
 		       original_len, last_tx_len);
 
 	CHECK(original_len > 0, "retransmission: the first segment went out");
+	CHECK(!early, "retransmission: none while UIP_RTO periods have not passed");
 	CHECK(same, "retransmission: the repeat carries the same bytes");
 }
 
@@ -635,6 +667,228 @@ static void scenario_bad_l4_checksum(void)
 	      "bad checksum control: the same request with a good flag is served");
 	CHECK(first_body_mismatch() == -1,
 	      "bad checksum control: the file that follows is intact");
+}
+
+/* Lay a bare IPv4/TCP header into uip_buf with a chosen data offset and option
+ * bytes, so a malformed header can be fed to uip_input() directly. */
+static void put_tcp(uint8_t flags, uint8_t offset_words, const uint8_t *opt, int optlen,
+		    uint32_t seq, uint16_t total_len)
+{
+	memset(uip_buf, 0, UIP_LLH_LEN + 20 + 20 + (optlen > 0 ? optlen : 0));
+	TCPH->vhl = 0x45;
+	TCPH->len[0] = (uint8_t)(total_len >> 8);
+	TCPH->len[1] = (uint8_t)(total_len & 0xff);
+	TCPH->ttl = 64;
+	TCPH->proto = UIP_PROTO_TCP;
+	TCPH->srcipaddr[0] = hton16(0x0a00); TCPH->srcipaddr[1] = hton16(0x0002);
+	TCPH->destipaddr[0] = hton16(0x0a00); TCPH->destipaddr[1] = hton16(0x0001);
+	TCPH->srcport = hton16(40000);
+	TCPH->destport = hton16(80);
+	wr32(TCPH->seqno, seq);
+	wr32(TCPH->ackno, cli_rcv_nxt);
+	TCPH->tcpoffset = (uint8_t)(offset_words << 4);
+	TCPH->flags = flags;
+	TCPH->wnd[0] = (uint8_t)(cli_window >> 8);
+	TCPH->wnd[1] = (uint8_t)(cli_window & 0xff);
+	if (optlen > 0)
+		memcpy(&uip_buf[UIP_LLH_LEN + 40], opt, optlen);
+}
+
+/* A SYN whose option walk, left unbounded, never terminates: NOOP, then an
+ * unknown option of length 255 that wraps an 8-bit cursor from 1 back to 0.
+ * With the walk bounded, the SYN is parsed and a SYN-ACK goes out. If this
+ * ever regresses the walk spins and the bench hangs - that is the symptom. */
+static void scenario_malformed_tcp_options(void)
+{
+	static const uint8_t opts[4] = { 0x01, 0x03, 0xff, 0x00 };
+
+	uip_init();
+	httpd_init();
+	cli_window = MSS_FULL;
+	cli_rcv_nxt = 0;
+	/* uip_init leaves the slot's MSS alone; clear it so the default is seen. */
+	uip_conns[0].initialmss = uip_conns[0].mss = 0;
+	put_tcp(TCP_SYN, 6 /* 24-byte header */, opts, sizeof(opts), 1000, 44);
+	uip_len = UIP_LLH_LEN + 44;
+	uip_input();
+	CHECK(uip_len && (TCPH->flags & (TCP_SYN | TCP_ACK)) == (TCP_SYN | TCP_ACK),
+	      "malformed SYN options: the walk terminates and a SYN-ACK is sent");
+	CHECK(uip_conns[0].mss == UIP_TCP_MSS && uip_conns[0].initialmss == UIP_TCP_MSS,
+	      "malformed SYN options: no MSS is parsed, the connection keeps the default");
+}
+
+/* A segment claiming a 60-byte TCP header (data offset 15) while only 40 bytes
+ * arrived. Unguarded, uip_len underflows and uip_appdata is carried past
+ * uip_buf (ASan catches the read). Guarded, the segment is dropped and the
+ * connection keeps working. */
+static void scenario_oversized_data_offset(void)
+{
+	session_start(MSS_FULL);
+	put_tcp(TCP_ACK, 15 /* 60-byte header */, NULL, 0, cli_seq, 40);
+	uip_len = UIP_LLH_LEN + 40;
+	uip_input();
+	CHECK(uip_conn_active(0),
+	      "oversized data offset: the segment is dropped, the connection survives");
+
+	stream_len = 0;
+	request_file(MSS_FULL);
+	drain(MSS_FULL);
+	CHECK(first_body_mismatch() == -1,
+	      "oversized data offset: a normal request after it still serves the file");
+}
+
+/* A data segment claiming a 16-byte TCP header (data offset 4), shorter than
+ * the 20-byte base header. Unguarded, its payload length comes out 4 bytes
+ * longer than the segment, and rcv_nxt acknowledges bytes never sent. Guarded,
+ * the segment is dropped and the connection keeps working. */
+static void scenario_short_data_offset(void)
+{
+	uint32_t rcv_nxt;
+
+	session_start(MSS_FULL);
+	rcv_nxt = rd32(uip_conns[0].rcv_nxt);
+	put_tcp(TCP_ACK | TCP_PSH, 4 /* 16-byte header */, NULL, 0, cli_seq, 44);
+	memcpy(&uip_buf[UIP_LLH_LEN + 40], "abcd", 4);
+	uip_len = 44;
+	uip_input();
+	CHECK(uip_len == 0 && rd32(uip_conns[0].rcv_nxt) == rcv_nxt,
+	      "short data offset: the segment is dropped, rcv_nxt does not move");
+
+	stream_len = 0;
+	request_file(MSS_FULL);
+	drain(MSS_FULL);
+	CHECK(first_body_mismatch() == -1,
+	      "short data offset: a normal request after it still serves the file");
+}
+
+/* A 44-byte SYN claiming a 60-byte TCP header. Unguarded, the option walk
+ * reads 16 bytes past the segment, left there by an earlier frame, and takes
+ * an MSS from them. Guarded, the SYN is dropped and no connection is opened. */
+static void scenario_syn_oversized_data_offset(void)
+{
+	static const uint8_t noops[4] = { 0x01, 0x01, 0x01, 0x01 };
+	static const uint8_t stale_mss[4] = { 0x02, 0x04, 0x00, 0x40 };
+
+	uip_init();
+	httpd_init();
+	cli_window = MSS_FULL;
+	cli_rcv_nxt = 0;
+	put_tcp(TCP_SYN, 15 /* 60-byte header */, noops, sizeof(noops), 1000, 44);
+	memcpy(&uip_buf[UIP_LLH_LEN + 44], stale_mss, sizeof(stale_mss));
+	uip_len = 44;
+	uip_input();
+	CHECK(uip_len == 0 && uip_conns[0].tcpstateflags == UIP_CLOSED,
+	      "SYN with an oversized data offset: dropped, no connection opened");
+	CHECK(uip_conns[0].mss != 0x40,
+	      "SYN with an oversized data offset: no MSS is taken from past the segment");
+}
+
+/* A SYN advertising MSS 0 (option 02 04 00 00). uip_send clamps to conn->mss,
+ * so storing 0 would leave a connection that can never send and holds its slot
+ * until timeout. The option must be ignored and the default MSS kept. */
+static void scenario_mss_zero(void)
+{
+	static const uint8_t mss0[4] = { 0x02, 0x04, 0x00, 0x00 };
+
+	uip_init();
+	httpd_init();
+	cli_window = MSS_FULL;
+	cli_rcv_nxt = 0;
+	/* uip_init leaves the slot's MSS alone; clear it so the default is seen. */
+	uip_conns[0].initialmss = uip_conns[0].mss = 0;
+	put_tcp(TCP_SYN, 6 /* 24-byte header */, mss0, sizeof(mss0), 1000, 44);
+	uip_len = UIP_LLH_LEN + 44;
+	uip_input();
+	CHECK(uip_conns[0].mss == UIP_TCP_MSS && uip_conns[0].initialmss == UIP_TCP_MSS,
+	      "an advertised MSS of 0 is ignored, the connection keeps the default");
+}
+
+#define TCP_URG 0x20
+
+/* A segment with URG set and an urgent pointer past the payload. Advancing
+ * uip_appdata by the urgent pointer ran httpd off the end of uip_buf
+ * (CVE-2020-17437, ASan SEGVs without the fix); delivered inline, the byte is
+ * just data and the connection carries on. */
+static void scenario_urg_inline(void)
+{
+	session_start(MSS_FULL);
+
+	memset(uip_buf, 0, UIP_LLH_LEN + 41);
+	TCPH->vhl = 0x45;
+	TCPH->len[0] = 0; TCPH->len[1] = 41;	/* 20 IP + 20 TCP + 1 data */
+	TCPH->ttl = 64;
+	TCPH->proto = UIP_PROTO_TCP;
+	TCPH->srcipaddr[0] = hton16(0x0a00); TCPH->srcipaddr[1] = hton16(0x0002);
+	TCPH->destipaddr[0] = hton16(0x0a00); TCPH->destipaddr[1] = hton16(0x0001);
+	TCPH->srcport = hton16(40000);
+	TCPH->destport = hton16(80);
+	wr32(TCPH->seqno, cli_seq);
+	wr32(TCPH->ackno, cli_rcv_nxt);
+	TCPH->tcpoffset = 5 << 4;
+	TCPH->flags = TCP_ACK | TCP_URG;
+	TCPH->wnd[0] = MSS_FULL >> 8; TCPH->wnd[1] = MSS_FULL & 0xff;
+	TCPH->urgp[0] = 0; TCPH->urgp[1] = 2;	/* urgent pointer one past the byte */
+	uip_buf[UIP_LLH_LEN + 40] = 'x';
+	uip_len = UIP_LLH_LEN + 41;
+	uip_input();
+	CHECK(uip_conn_active(0),
+	      "URG segment: delivered inline, no out-of-bounds, connection survives");
+	CHECK(uip_len == 40 && rd32(TCPH->ackno) == cli_seq + 1,
+	      "URG segment: the byte is acknowledged, rcv_nxt moves by exactly one");
+}
+
+/* A GET with URG set and the urgent pointer inside the request. Delivered
+ * inline, httpd sees the whole request and serves the file; skipping the
+ * urgent bytes instead would leave it a request with its start missing. */
+static void scenario_urg_get(void)
+{
+	static const char get[] = "GET " FILE_NAME " HTTP/1.1\r\nHost: sw\r\n\r\n";
+
+	session_start(MSS_FULL);
+	cli_urgp = 4;
+	client_send(TCP_ACK | TCP_PSH | TCP_URG, get, (int)strlen(get));
+	cli_urgp = 0;
+	drain(MSS_FULL);
+	CHECK(first_body_mismatch() == -1,
+	      "URG GET: the request is read inline and the file is served");
+}
+
+#define ICMPH		((struct uip_icmpip_hdr *)&uip_buf[UIP_LLH_LEN])
+#define ECHO_LEN	(20 + 8 + 16)
+
+static void put_echo_request(uint16_t total_len)
+{
+	memset(uip_buf, 0xa5, sizeof(uip_buf));
+	memset(uip_buf, 0, UIP_LLH_LEN + ECHO_LEN);
+	ICMPH->vhl = 0x45;
+	ICMPH->len[0] = (uint8_t)(total_len >> 8);
+	ICMPH->len[1] = (uint8_t)(total_len & 0xff);
+	ICMPH->ttl = 64;
+	ICMPH->proto = UIP_PROTO_ICMP;
+	ICMPH->srcipaddr[0] = hton16(0x0a00); ICMPH->srcipaddr[1] = hton16(0x0002);
+	ICMPH->destipaddr[0] = hton16(0x0a00); ICMPH->destipaddr[1] = hton16(0x0001);
+	ICMPH->type = 8;
+	uip_len = UIP_LLH_LEN + ECHO_LEN;
+}
+
+static void scenario_ip_length_beyond_frame(void)
+{
+	uip_init();
+
+	put_echo_request(ECHO_LEN);
+	uip_input();
+	CHECK(uip_len == ECHO_LEN && ICMPH->type == 0,
+	      "IP length control: an echo request that fits its frame is answered");
+
+	put_echo_request(ECHO_LEN + 1);
+	uip_input();
+	CHECK(uip_len == 0,
+	      "IP length: a packet claiming one byte more than the frame holds is dropped");
+
+	put_echo_request(ECHO_LEN + UIP_LLH_LEN);
+	uip_input();
+	CHECK(uip_len == 0,
+	      "IP length: the link-level header does not count towards the packet");
 }
 
 
@@ -752,6 +1006,50 @@ static void scenario_upload_reset_owner(void)
 
 }
 
+#define UDPH		((struct uip_udpip_hdr *)&uip_buf[UIP_LLH_LEN])
+
+static void put_udp(uint16_t total_len)
+{
+	memset(uip_buf, 0, UIP_LLH_LEN + 20 + 8 + 4);
+	UDPH->vhl = 0x45;
+	UDPH->len[0] = (uint8_t)(total_len >> 8);
+	UDPH->len[1] = (uint8_t)(total_len & 0xff);
+	UDPH->ttl = 64;
+	UDPH->proto = UIP_PROTO_UDP;
+	UDPH->srcipaddr[0] = hton16(0x0a00); UDPH->srcipaddr[1] = hton16(0x0002);
+	UDPH->destipaddr[0] = hton16(0x0a00); UDPH->destipaddr[1] = hton16(0x0001);
+	UDPH->srcport = hton16(40000);
+	UDPH->destport = hton16(5353);
+	UDPH->udplen = hton16(total_len - 20);
+	uip_len = UIP_LLH_LEN + 20 + 8 + 4;
+}
+
+/* An IP length that ends inside the UDP header must not reach the application:
+ * the data length is that length minus both headers. */
+static void scenario_udp_shorter_than_its_header(void)
+{
+	uip_ipaddr_t any = { 0, 0 };
+	struct uip_udp_conn *c;
+
+	uip_init();
+	c = uip_udp_new(&any, 0);
+	uip_udp_bind(c, hton16(5353));
+
+	udp_dispatch_calls = 0;
+	put_udp(20 + 8 + 4);
+	uip_input();
+	CHECK(udp_dispatch_calls == 1 && udp_datalen == 4,
+	      "short UDP control: a whole datagram reaches the application with its length");
+
+	udp_dispatch_calls = 0;
+	put_udp(20 + 4);
+	uip_input();
+	CHECK(udp_dispatch_calls == 0,
+	      "short UDP: a datagram that ends inside its header is dropped");
+	uip_udp_remove(c);
+	uip_len = 0;
+}
+
 static void scenario_fragmented_post_header(void)
 {
 	static const char first[] =
@@ -774,6 +1072,37 @@ static void scenario_fragmented_post_header(void)
 	      "fragmented header: split Content-Length is accepted");
 	CHECK(stream_contains("Location: index.html\r\n"),
 	      "fragmented header: login body is parsed after reassembly");
+}
+
+static void login_with(const char *body)
+{
+	static char req[256];
+
+	snprintf(req, sizeof(req),
+		 "POST /login HTTP/1.1\r\n"
+		 "Content-Length: %d\r\n"
+		 "Content-Type: application/x-www-form-urlencoded\r\n"
+		 "\r\n%s", (int)strlen(body), body);
+	login_session_start();
+	strcpy(passwd, "x[^\xc3\xa9");	/* "x[^é" in UTF-8 */
+	client_send(TCP_ACK | TCP_PSH, req, (int)strlen(req));
+}
+
+static void scenario_login_percent_case(void)
+{
+	/* RFC 3986 allows either case in a percent escape. A lowercase digit
+	 * decoded as uppercase is off by 0x20, which only shows where the
+	 * escaped byte lacks that bit: '[' (5b), '^' (5e), and any byte whose
+	 * high digit is a letter, like the a9 of 'é'. */
+	login_with("pwd=x%5B%5E%C3%A9");
+	CHECK(stream_contains("Location: index.html\r\n"),
+	      "login: uppercase percent escapes decode");
+	login_with("pwd=x%5b%5e%c3%a9");
+	CHECK(stream_contains("Location: index.html\r\n"),
+	      "login: lowercase percent escapes decode");
+	login_with("pwd=x%5b%5e%c3%aa");
+	CHECK(stream_contains("Location: login.html\r\n"),
+	      "login: a wrong password is still refused");
 }
 
 static void scenario_split_content_type(void)
@@ -976,6 +1305,22 @@ static void scenario_fragmented_get_cookie_value(void)
 	      "fragmented GET cookie value: split session value authenticates");
 }
 
+static void scenario_cookie_with_longer_name(void)
+{
+	static const char get[] =
+		"GET " PROTECTED_FILE_NAME " HTTP/1.1\r\n"
+		"Host: sw\r\n"
+		"Cookie: grafana_session=abcdef; session=0123456789ab\r\n"
+		"\r\n";
+
+	session_start(MSS_FULL);
+	strcpy(session_id, "0123456789ab");
+
+	client_send(TCP_ACK | TCP_PSH, get, (int)strlen(get));
+	CHECK(stream_contains("HTTP/1.1 200 OK\r\n") && !stream_contains("Location: login.html\r\n"),
+	      "cookie: another cookie whose name ends in session does not hide ours");
+}
+
 static void scenario_split_get_header_terminator(void)
 {
 	static const char first[] =
@@ -1008,7 +1353,7 @@ static void fill_sessions(void)
 	static const char *const ids[4] = { "0123456789ab", "aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc" };
 	static const uint32_t used[4] = { 50, 10, 60, 70 };
 
-	fake_now = 100;
+	second_counter = 100;
 	for (int i = 0; i < 4; i++) {
 		strcpy(session_id + i * ID_STRIDE, ids[i]);
 		last_session_use[i] = used[i];
@@ -1042,7 +1387,7 @@ static void scenario_login_with_valid_cookie_reuses_its_slot(void)
 	      "login with a valid cookie: its own slot gets the new id");
 	CHECK(others_kept(1, 2, 3),
 	      "login with a valid cookie: nobody else is pushed out");
-	fake_now = 0;
+	second_counter = 0;
 }
 
 static void scenario_login_without_cookie_replaces_least_recently_used(void)
@@ -1063,7 +1408,66 @@ static void scenario_login_without_cookie_replaces_least_recently_used(void)
 	      "login without a cookie: the least recently used slot is taken");
 	CHECK(others_kept(0, 2, 3),
 	      "login without a cookie: the other three stay");
-	fake_now = 0;
+	second_counter = 0;
+}
+
+static int cookie_opens(const char *cookie, const char *stored)
+{
+	char get[256];
+
+	snprintf(get, sizeof(get), "GET " PROTECTED_FILE_NAME " HTTP/1.1\r\nHost: sw\r\n%s\r\n", cookie);
+	session_start(MSS_FULL);
+	strcpy(session_id, stored);
+	last_session_use[0] = second_counter;
+	client_send(TCP_ACK | TCP_PSH, get, (int)strlen(get));
+	return stream_contains("HTTP/1.1 200 OK\r\n") && !stream_contains("Location: login.html\r\n");
+}
+
+/* Only the stored session id opens a protected page, and only while it is
+ * fresh. An empty slot must not match an empty cookie value. */
+static void scenario_session_cookie_must_match(void)
+{
+	static const char post[] =
+		"POST /login HTTP/1.1\r\n"
+		"Content-Length: 8\r\n"
+		"Content-Type: application/x-www-form-urlencoded\r\n"
+		"\r\n"
+		"pwd=4321";
+	static const char get[] =
+		"GET " PROTECTED_FILE_NAME " HTTP/1.1\r\n"
+		"Host: sw\r\n"
+		"Cookie: session=0123456789ab\r\n"
+		"\r\n";
+
+	CHECK(cookie_opens("Cookie: session=0123456789ab\r\n", "0123456789ab"),
+	      "session control: the stored id opens the protected page");
+	CHECK(!cookie_opens("Cookie: session=0123456789ac\r\n", "0123456789ab"),
+	      "session: an id that differs in its last character is refused");
+	CHECK(!cookie_opens("Cookie: session=0123456789a\r\n", "0123456789ab"),
+	      "session: a prefix of the id is refused");
+	CHECK(!cookie_opens("Cookie: session=0123456789abc\r\n", "0123456789ab"),
+	      "session: the id with a character added is refused");
+	CHECK(!cookie_opens("Cookie: session=\r\n", "0123456789ab"),
+	      "session: an empty value is refused");
+	CHECK(!cookie_opens("Cookie: session=\r\n", ""),
+	      "session: an empty value does not match an empty slot");
+	CHECK(!cookie_opens("", "0123456789ab"),
+	      "session: no cookie at all is refused");
+
+	session_timeout = 200;
+	second_counter = 1000;
+	session_start(MSS_FULL);
+	strcpy(session_id, "0123456789ab");
+	last_session_use[0] = 0;
+	client_send(TCP_ACK | TCP_PSH, get, (int)strlen(get));
+	CHECK(stream_contains("Location: login.html\r\n"),
+	      "session: an id that has not been used for longer than the timeout is refused");
+	second_counter = 0;
+
+	login_session_start();
+	client_send(TCP_ACK | TCP_PSH, post, (int)strlen(post));
+	CHECK(!stream_contains("Location: index.html\r\n") && !stream_contains("Set-Cookie"),
+	      "login: a wrong password gets no session");
 }
 
 static void scenario_fragmented_get_without_cookie(void)
@@ -1082,6 +1486,35 @@ static void scenario_fragmented_get_without_cookie(void)
 	      "fragmented GET without cookie: protected file still redirects");
 	CHECK(stream_contains("Location: login.html\r\n"),
 	      "fragmented GET without cookie: authentication is not carried over");
+}
+
+static void scenario_post_path_without_separator(void)
+{
+	static const char logged_in[] =
+		"POST /cmd HTTP/1.1\r\n"
+		"Cookie: session=0123456789ab\r\n"
+		"Content-Length: 7\r\n"
+		"Content-Type: text/plain\r\n"
+		"\r\n"
+		"vlan 5\n";
+	static const char bare[] = "POST /cmd\r\n\r\nvlan 6\n";
+
+	session_start(MSS_FULL);
+	strcpy(session_id, "0123456789ab");
+	last_session_use[0] = second_counter;
+	command_calls = 0;
+	client_send(TCP_ACK | TCP_PSH, logged_in, (int)strlen(logged_in));
+	CHECK(command_calls == 1,
+	      "POST path without separator: control request with a cookie runs");
+
+	session_start(MSS_FULL);
+	strcpy(session_id, "0123456789ab");
+	last_session_use[0] = second_counter;
+	client_send(TCP_ACK | TCP_PSH, bare, (int)strlen(bare));
+	CHECK(command_calls == 1,
+	      "POST path without separator: headers of the previous request do not authenticate it");
+	CHECK(stream_contains("HTTP/1.1 400 Bad Request\r\n"),
+	      "POST path without separator: the request is refused");
 }
 
 static void scenario_get_header_timeout(void)
@@ -1230,7 +1663,7 @@ static void scenario_upload(const char *name, const char *part_type, int split)
 	session_start(MSS_FULL);
 	strcpy(session_id, "0123456789ab");
 	session_timeout = 200;
-	last_session_use[0] = 0; /* read_reg_timer() returns zero in this bench. */
+	last_session_use[0] = 0;
 	flash_size = 0x100000;
 	flash_written_len = 0;
 	flash_write_bad = 0;
@@ -1304,6 +1737,50 @@ static int upload_in_two(uint8_t *body, uint16_t body_len, uint16_t split)
 		&& flash_written_len == UPLOAD_LEN + 1 && !flash_written[UPLOAD_LEN];
 }
 
+static int upload_at_end_of_area(uint16_t len)
+{
+	uint8_t body[FLASH_PAGE_SIZE + 8 + sizeof(UPLOAD_TRAILER)];
+
+	memset(body, 'A', len);
+	memcpy(body + len, UPLOAD_TRAILER, sizeof(UPLOAD_TRAILER) - 1);
+
+	flash_written_base = (uint32_t)FIRMWARE_UPLOAD_START * 2 - FLASH_PAGE_SIZE;
+	uptr = flash_written_base;
+	write_len = 0;
+	bindex = 0;
+	verify_crc = 0;
+	slen = 0;
+	flash_written_len = 0;
+	flash_write_bad = 0;
+	flash_writes_past_area = 0;
+	strcpy((char *)boundary, UPLOAD_BOUNDARY);
+	uip_conn = &uip_conns[0];
+	uip_conn->appstate.tstate = TSTATE_POST;
+
+	upload_settings.p = body;
+	upload_settings.bptr = 0;
+	upload_settings.plen = len + sizeof(UPLOAD_TRAILER) - 1;
+	stream_upload();
+	flash_written_base = FIRMWARE_UPLOAD_START;
+	return uip_conn->appstate.tstate == TSTATE_NONE && !flash_write_bad;
+}
+
+static void scenario_upload_end_of_area(void)
+{
+	printf("\n-- upload: the end of the image area --\n");
+
+	CHECK(upload_at_end_of_area(FLASH_PAGE_SIZE - 1)
+	      && flash_written_len == FLASH_PAGE_SIZE && !flash_writes_past_area,
+	      "upload: an image one byte short of the area is staged with its terminator");
+	CHECK(upload_at_end_of_area(FLASH_PAGE_SIZE)
+	      && flash_written_len == FLASH_PAGE_SIZE && !flash_writes_past_area,
+	      "upload: an image that fills the area writes nothing behind it");
+	CHECK(upload_at_end_of_area(FLASH_PAGE_SIZE + 1)
+	      && flash_written_len == FLASH_PAGE_SIZE && !flash_writes_past_area
+	      && slen >= 12 && !memcmp(outbuf, "HTTP/1.1 400", 12),
+	      "upload: an image one byte longer than the area is refused, nothing written behind it");
+}
+
 static void scenario_upload_cr_before_boundary(void)
 {
 	uint8_t body[UPLOAD_LEN + sizeof(UPLOAD_TRAILER)];
@@ -1345,13 +1822,13 @@ static void scenario_upload_full_image(void)
 	verify_crc = 0;
 	write_len = 0;
 	uptr = (uint32_t)FIRMWARE_UPLOAD_START * 2;
-	flash_write_past_area = 0;
+	flash_writes_past_area = 0;
 	uip_conn = &uip_conns[0];
 	upload_settings.p = &byte;
 	upload_settings.bptr = 0;
 	upload_settings.plen = 1;
 	stream_upload();
-	CHECK(!flash_write_past_area, "full-size image writes nothing past the staged area");
+	CHECK(!flash_writes_past_area, "full-size image writes nothing past the staged area");
 }
 
 static int upload_whole_and_split(uint8_t *body, uint16_t body_len)
@@ -1412,7 +1889,7 @@ static void scenario_udp_lengths(void)
         packet[12]=192;packet[14]=2;packet[15]=10;memcpy(packet+16,uip_hostaddr,4);
         packet[20]=0x9c;packet[21]=0x40;packet[22]=12345>>8;packet[23]=12345&255;
         packet[25]=lengths[i];memset(rx_headers,0,sizeof(rx_headers));
-        udp_dispatch_calls=0;uip_len=28;uip_input();
+        udp_dispatch_calls=0;uip_len=UIP_LLH_LEN+28;uip_input();
         CHECK(udp_dispatch_calls==(i==3),"generic UDP length checked before application dispatch");
     }
     uip_init();
@@ -1481,7 +1958,7 @@ static void udp_in_datagram(const uint8_t src[4], uint16_t sport, uint16_t dport
 	ip[25] = (8 + n) & 255;
 	memcpy(ip + 28, payload, n);
 	memset(rx_headers, 0, sizeof(rx_headers));
-	uip_len = 28 + n;
+	uip_len = UIP_LLH_LEN + 28 + n;
 	uip_input();
 }
 
@@ -1567,13 +2044,24 @@ int main(int argc, char **argv)
 	printf("== httpd: accounting for the bytes actually sent ==\n");
 	scenario_empty_asset();
 	scenario_steady_window();
+	scenario_request_with_handshake_ack();
 	scenario_shrinking_window();
 	scenario_growing_window();
 	scenario_rexmit_after_shrink();
 	scenario_bad_l4_checksum();
+	scenario_malformed_tcp_options();
+	scenario_oversized_data_offset();
+	scenario_short_data_offset();
+	scenario_syn_oversized_data_offset();
+	scenario_mss_zero();
+	scenario_urg_inline();
+	scenario_urg_get();
+	scenario_ip_length_beyond_frame();
 	scenario_upload_reset_owner();
 	scenario_fragmented_post_header();
+	scenario_login_percent_case();
 	scenario_split_content_type();
+	scenario_udp_shorter_than_its_header();
 	scenario_split_header_terminator();
 	scenario_header_then_body();
 	scenario_header_with_partial_body();
@@ -1583,8 +2071,10 @@ int main(int argc, char **argv)
 	scenario_reset_after_ack();
 	scenario_fragmented_get_cookie();
 	scenario_fragmented_get_cookie_value();
+	scenario_cookie_with_longer_name();
 	scenario_split_get_header_terminator();
 	scenario_fragmented_get_without_cookie();
+	scenario_post_path_without_separator();
 	scenario_get_header_timeout();
 	scenario_oversized_get_header();
 	scenario_split_method_names();
@@ -1595,6 +2085,7 @@ int main(int argc, char **argv)
 	scenario_upload_cr_before_boundary();
 	scenario_upload_full_image();
 	scenario_upload_last_byte();
+	scenario_upload_end_of_area();
 	scenario_upload_broken_matches();
 
 	scenario_login_with_valid_cookie_reuses_its_slot();
@@ -1602,6 +2093,7 @@ int main(int argc, char **argv)
 	scenario_information_auth();
 	scenario_udp_lengths();
 	scenario_udp_wildcard_reply();
+	scenario_session_cookie_must_match();
 
 	printf("\n%s (%d failure%s)\n",
 	       failures ? "BENCH: FAILURES" : "BENCH: ALL PASS",

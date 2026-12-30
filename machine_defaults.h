@@ -2,8 +2,7 @@
 #define _MACHINE_DEFAULTS_H_
 
 /* What the switch starts with at boot. The boot code sets these and /defaults.json reports them,
- * so both come from here. A <machine>.h may override any of them; machine.h includes this file
- * after it. Settings without a default here (flow control, MTU) are never left out of a saved
+ * so both come from here. A build may override any of them with -D. Settings without a default here (flow control, MTU) are never left out of a saved
  * config. Only the values a file uses end up in the image. */
 
 #ifndef MACHINE_DEFAULT_EEE

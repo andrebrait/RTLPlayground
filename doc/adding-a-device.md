@@ -1,8 +1,8 @@
 # Adding a new device
 
-A device is supported by adding one board header `.h` and board definition `.c` file
-under `machine/`. 
-the build selects the definition by name, and CI compiles every file it finds.
+A device is supported by adding an entry to `machine/machines.json` and a PCB
+definition under `machine/pcb/`. The build selects the entry by its `machine`
+value, and CI compiles every machine/PCB pair it finds.
 
 To compile for your added device, do:
 ```
@@ -23,23 +23,24 @@ the PCB inside the casing and the photo shows where this is from.
 - `<MACHINE_PCB>` is `S1100W_88T_1SX_SE_V1_05`: the `PCB_DOC_NAME` with every remaining punctuation character (hyphens, dots, ...) converted to `_`.
 - `<MACHINE_PCB_EXT>` is `S1100W_88T_1SX_SE_V1_05__POE`: `<MACHINE_PCB>` plus an extension suffix for an _optional_ add-on; see the later section for details.
 - `<MACHINE_MODEL>` is `CSCI SW-425A` — the human-readable vendor and model string shown in the UI.
-- `<MACHINE>` is `CSCI_SW-425A`: (`<MACHINE_MODEL>`) in all capitals with punctuation converted to `_`. This is the name passed to `make MACHINE=...`.
+- `<MACHINE>` is `CSCI_SW_425A`: (`<MACHINE_MODEL>`) in all capitals with punctuation converted to `_`. This is the name passed to `make MACHINE=...`.
 
 ### Quick Start
 > [!TIP]
 > The interactive helper `tools/add_device.py` implements this workflow for you: it derives
 > the names from the PCB silkscreen identifier, checks whether the device is already supported,
-> then creates the needed files (symlinks, header, board definition, device doc skeleton).
+> then creates the needed files (machine description, board definition, device doc skeleton).
 > Run it from the repository root: `python3 tools/add_device.py` (use `-n` for a dry run).
 
 1. Start from your `<PCB_IDENTIFIER>`, not from the printed vendor or model name: those are often misleading, and the same product name can correspond to several different PCBs.
 2. Check whether `doc/devices/<PCB_DOC_NAME>.md` exists. If it does, your device is most likely already supported.
    - If you find a doc file that matches your `<PCB_DOC_NAME>` except for punctuation, please file a bug report so we can investigate as this should not happen.
 3. If your device's PCB is already covered then reuse the existing definition:
-   - run `ls machine/pcb/<MACHINE_PCB>*.c | grep -v "_init.c"` to list the supported variants and pick the one matching your PCB
-   - create the symlink `ln -s pcb/<MACHINE_PCB>.c machine/<MACHINE>.c` or `ln -s pcb/<MACHINE_PCB_EXT>.c machine/<MACHINE>.c`
-     (always this device's own PCB name, even when that PCB file is itself a symlink)
-   - write `machine/<MACHINE>.h`, and symlink `_init.c` as needed (details below)
+   - run `ls machine/pcb/<MACHINE_PCB>*.c` to list the supported variants and pick the one matching your PCB
+   - add an entry to `machine/machines.json` with its target name, model name
+     and the name of `machine/pcb/<MACHINE_PCB>.c` or
+     `machine/pcb/<MACHINE_PCB_EXT>.c` (always this device's own PCB name,
+     even when that PCB file is itself a symlink)
    - build with `make MACHINE=<MACHINE> CI=1` and verify on your hardware
    - when everything works, update the documentation and open a pull request.
 
@@ -69,55 +70,60 @@ the managed switch assumes the base name and the unmanaged has _UNMANAGED append
 
 | File | Purpose |
 |------|---------|
-| `machine/pcb/<MACHINE_PCB>.c` | the `struct machine machine` board definition |
-| `machine/pcb/<MACHINE_PCB>_init.c` | optional `machine_custom_init()` boot hook, for registers the machine definition cannot express |
-| `machine/<MACHINE>.h` | `MACHINE_MODEL` (the model string shown in the UI and the CLI) and `MACHINE_CHIPSET` (`RTL8370`, `RTL8372` or `RTL8373`, note: in the case of RTL837xN the N is omitted) |
-| `machine/<MACHINE>.c` | a symlink to the `pcb/<MACHINE_PCB>.c` file; `MACHINE_PCB` is the PCB shown in the GUI, so it must match this device's PCB |
-| `machine/<MACHINE>_init.c` | (optional), see "Optional custom init hook" section |
+| `machine/pcb/<MACHINE_PCB>.c` | `MACHINE_CHIPSET` and the `struct machine machine` board definition |
+| `machine/machines.json` | machine target, friendly name and PCB source name; the PCB name is shown in the GUI |
 | `doc/devices/<PCB_DOC_NAME>.md` and `doc/supported_devices.md` | user-facing documentation |
 | `doc/devices/photos/<PCB_DOC_NAME>/` | Directory for holding photos of the devices |
 
 `<MACHINE>` is the machine symbol without its `MACHINE_` prefix, so `MACHINE` is
 passed exactly as spelled on the command line: `make MACHINE=MY_BOARD_1_0`
-needs `machine/MY_BOARD_1_0.c` and `machine/MY_BOARD_1_0.h`.
+needs an entry with `"machine": "MY_BOARD_1_0"` in `machine/machines.json`.
 - when everything works, update the documentation and open a pull request.
 
-## Step 1: the board header
+## Step 1: machine build settings
 
-`machine/<MACHINE>.h` carries the product string and the SoC family. Use the
-existing files as the template:
+The Makefile uses `jq` to read the matching `machine`, `friendly_name` and
+`pcb` entry from `machine/machines.json`. It passes the model as
+`-DFRIENDLY_NAME="..."` to the compiler. `MACHINE_CHIPSET` is read from the
+selected PCB source and passed to all translation units.
 
-```c
-#ifndef _MACHINE_MY_BOARD_1_0_H_
-#define _MACHINE_MY_BOARD_1_0_H_
+The device product string is what the CLI or the Web-Interface prints to
+identify the device.
 
-#define MACHINE_MODEL "Brand Model V1.0"
-#define MACHINE_CHIPSET RTL8373
-
-#endif
-```
-
-`MACHINE_CHIPSET` is `RTL8373`, `RTL8372` or `RTL8370`; a build without it will fail. It selects the default
-logical port range: `MACHINE_MIN_PORT` is `0` for RTL8373 and RTL8370 and `3` for RTL8372, while
-`MACHINE_MAX_PORT` is `8` (`7` for RTL8370), the highest logical port index. A board with a different range defines
-`MACHINE_MIN_PORT` and/or `MACHINE_MAX_PORT` in its header to override the
-defaults. `RTL8370` selects the RTL836x register-level modules (`rtl836x_*.c`,
-`rtl8370_init.c`) instead of the RTL837x ones; its build takes the GPHY patch
-from the board's flash dump, `make MACHINE=<NAME> RTL8370_DUMP=<dump>`.
-
-The device product string is what the CLI or the Web-Interface will print to identify the device; `machine.h` includes it by name.
+`MACHINE_CHIPSET` selects the default logical port range: `MACHINE_MIN_PORT` is
+`0` for RTL8373 and RTL8370 and `3` for RTL8372, while `MACHINE_MAX_PORT` is `8`
+(`7` for RTL8370), the highest logical port index. `RTL8370` selects the RTL836x
+register-level modules (`rtl836x_*.c`, `rtl8370_init.c`) instead of the RTL837x
+ones; its build takes the GPHY patch from the board's flash dump,
+`make MACHINE=<NAME> RTL8370_DUMP=<dump>`.
 
 > [!NOTE]
-> `machine_name` is a `char[30]` and `MACHINE_MODEL` is copied into it at
-> compile time. A longer model string still builds, but SDCC emits
-> `warning 147: excess elements in array of chars initializer` and the name is
-> truncated in the UI. Keep it to 29 characters or less.
+> `machine_name` is a `char[30]` and can hold at most 29 characters plus the
+> null terminator. For `PCB=` builds, the product name is always
+> `GENERIC_PCB`. For registered machines, keep `friendly_name` to 29 characters
+> or less; longer values trigger an SDCC warning and are truncated.
 
-## Step 2: the board definition
+## Step 2: the machine description and PCB definition
 
-`machine/<MACHINE>.c` is a symlink to `machine/pcb/<MACHINE_PCB>.c`. This is
-the definition of this unique machine's PCB, even when that PCB file is itself
-a symlink to a shared definition. If you are unable to find an exact match, copy
+The `machine/machines.json` registry records each target's name, product name
+and PCB source. Keep a separate entry for each product so multiple devices can
+share one PCB definition while retaining their own names:
+
+```json
+{
+  "machine": "BRAND_MODEL_V1_0",
+  "friendly_name": "Brand Model V1.0",
+  "pcb": "MY_BOARD_1_0"
+}
+```
+
+The `pcb` value is the PCB source basename without `.c`. The Makefile passes
+the model string with `-DFRIENDLY_NAME`, so it is available to all translation
+units.
+
+`machine/pcb/<MACHINE_PCB>.c` is the definition of this unique machine's PCB,
+even when that PCB file is itself a symlink to a shared definition. If you are
+unable to find an exact match, copy
 the closest existing board and adjust it; do not start from a blank file, the field
 meanings are easier to see in a real example. The best choice is usually a device
 that has the same number and type of Ethernet ports and the same number of SFP+
@@ -126,27 +132,52 @@ cages.
 The struct should contain important comments such as the LED colour and
 port-type as shown in the following example and nothing else:
 
+When a port is unused mark that location with `NOP`.
+When the serdes is unused, mark it with `.sds_settings[sds].usage = SDS_UNUSED`.
+
+Serdes `usage` has many mode:
+- `SDS_UNUSED`: When the serdes is unused.
+- `SDS_SFP`: Serdes is connected to a SFP-cage, see `struct sfp_port`.
+- `SDS_FIXED_LINK`: Serdes is connected to a other chip eg RTL8372, see `struct fixed_link`.
+  Please use FIXED_LINK-macro `FIXED_LINK(sds_mode)`.
+- `SDS_EPHY`: When connected to an external PHY, see `struct ephy`.
+  For the supported PHYs there are macros to simplify the init.
+  - RTL8224: `EPHY_RTL8224(pin_reset)`
+  - EPHY_RTL8221B: `EPHY_RTL8221B(phy_address, pin_reset)`
+    `phy_address` probbely `0`, use `PHY_ADDR_RTL8221B_DEFAULT`-define.
+  - EPHY_RTL8261BE: `RTL8261BE(phy_address, pin_reset, settings_ptr)`
+    Use on top of the machine-struct the EPHY_RTL8261BE settings.
+```c
+#include "rtl837x_phy.h"
+
+__code const struct phy_settings_rtl8261be rtl8261be_settings = {
+	.serdes_hso_inv = <bool-value>,
+	.serdes_hsi_inv = <bool-value>,
+};
+```
+
+
 ```c
 #include "machine_defs.h"
+#include "rtl837x_phy.h"
+
+__code const struct phy_settings_rtl8261be rtl8261be_settings = {
+	.serdes_hso_inv = false,
+	.serdes_hsi_inv = true,
+};
 
 __code const struct machine machine = {
 	MACHINE_COMMON_SETTING,
 	.n_sfp = 2,
-	.log_to_phys_port = {0, 0, 0, 6, 1, 2, 3, 4, 5},
-	.phys_to_log_port = {4, 5, 6, 7, 8, 3, 0, 0, 0},
-	.is_sfp= {0, 0, 0, 2, 0, 0, 0, 0, 1},
-	// Left SFP port (J4)
-	.sfp_port[0].pin_detect = GPIO30_ACL_BIT3_EN,
-	.sfp_port[0].pin_los = GPIO_NA,
-	.sfp_port[0].pin_tx_disable = GPIO_NA,
-	.sfp_port[0].sds = 1,
-	.sfp_port[0].i2c = I2CBUS( GPIO39_I2C_SDA4, GPIO40_I2C_SCL3_MDC1 ),
-	// Right SFP port (J2)
-	.sfp_port[1].pin_detect = GPIO50_I2C_SCL2_UART1_TX,
-	.sfp_port[1].pin_los = GPIO_NA,
-	.sfp_port[1].pin_tx_disable = GPIO_NA,
-	.sfp_port[1].sds = 0,
-	.sfp_port[1].i2c = I2CBUS( GPIO41_I2C_SDA3_MDIO1, GPIO40_I2C_SCL3_MDC1 ),
+	.log_to_phys_port = {NOP, NOP, NOP, 5, 1, 2, 3, 4, 6},
+    // Left port
+    .sds_settings[0] = EPHY_RTL8261BE(MAC_SDS0, GPIO_NA, rtl8261be_settings),
+    // SFP port
+    .sds_settings[1].usage = SDS_SFP,
+    .sds_settings[1].sds_settings_t.sfp.pin_detect = GPIO38,
+    .sds_settings[1].sds_settings_t.sfp.pin_los = GPIO_NA,
+    .sds_settings[1].sds_settings_t.sfp.pin_tx_disable = GPIO_NA,
+    .sds_settings[1].sds_settings_t.sfp.i2c = I2CBUS( GPIO39_I2C_SDA4, GPIO40_I2C_SCL3_MDC1 ),
 	.reset_pin = GPIO54_ACL_BIT2_EN,
 	.high_leds = { .mux = LED_27 | LED_29, .enable = LED_28_SYS | LED_29 },
 	.port_led_set = { 0, 0, 0, 1, 0, 0, 0, 0, 1},
@@ -168,21 +199,17 @@ __code const struct machine machine = {
 ```
 
 `MACHINE_COMMON_SETTING` (from `machine_defs.h`) initializes `machine_name` and
-`isRTL8373` from the header's `MACHINE_MODEL` and `MACHINE_CHIPSET`. The logical
-port range comes from `MACHINE_MIN_PORT` and `MACHINE_MAX_PORT` in `machine.h`.
+`isRTL8373` from `FRIENDLY_NAME` and `MACHINE_CHIPSET`. The logical port range
+comes from `MACHINE_MIN_PORT` and `MACHINE_MAX_PORT` in `machine.h`.
 Keep it as the first initializer and list the board-specific fields after it.
 
 ### Fields
 
 | Field | Meaning |
 |-------|---------|
-| `MACHINE_COMMON_SETTING` | expands to `machine_name` (`MACHINE_MODEL`) and `isRTL8373` (`1` for `RTL8373`, `0` for `RTL8372`); both are derived from the header's `MACHINE_CHIPSET` (see Step 1) |
-| `n_sfp` | number of SFP+ cages |
-| `n_10g` | SerDes 10G capability used by the RTL837xN init: `0` none, `1` one, `2` two 10G-capable SerDes |
+| `MACHINE_COMMON_SETTING` | expands to `machine_name` (`FRIENDLY_NAME`) and `isRTL8373` (`1` for `RTL8373`, `0` for `RTL8372`) |
 | `log_to_phys_port[9]` | logical port (0-based index) → physical front-panel port number |
-| `phys_to_log_port[9]` | the inverse, physical port 1 is index 0, unused slots are 0 |
-| `is_sfp[9]` | `0` for copper, `1` for left slot and `2` for right slot |
-| `sfp_port[2]` | per-cage wiring, `sfp_port[0]` is the leftmost cage |
+| `sds_settings[2]` | per-serdes settings, 0 = serdes 0 = MAC 3, 1 = serdes 1 = MAC 8 |
 | `reset_pin` | GPIO of the reset button, `GPIO_NA` if unpopulated |
 | `high_leds` | mux/enable for the LED pins 27–29 (`LED_27`, `LED_28_SYS`, `LED_29`) |
 | `port_led_set[9]` | which LED set (0–3) each logical port uses |
@@ -338,50 +365,45 @@ has also failed.
 ### Reusing an existing definition
 
 If the new PCB board is electrically identical to one that already exists — same
-port mapping, same SFP wiring, same LEDs — do not copy the file. Make the new
-`.c` a symlink, so the two boards cannot drift
-apart:
+port mapping, same SFP wiring, same LEDs — do not copy the file. Make the new PCB
+file a symlink, so the two boards cannot drift apart:
 
 ```
 ln -s EXISTING_PCB.c machine/pcb/MY_PCB_BOARD_1_0.c
 ```
-Then `ln -s pcb/MY_PCB_BOARD_1_0.c machine/MY_BOARD_1_0.c`; note the second
-link names the new PCB, not `EXISTING_PCB.c`, so the chain is two steps, never
-a direct link to the shared definition.[^2]
+Then add a `machine/machines.json` entry with its own `machine`, `friendly_name`
+and `"pcb": "MY_PCB_BOARD_1_0"`. The entry names the new PCB, not
+`EXISTING_PCB.c`, so the chain is two steps, never a direct reference to the
+shared definition.[^2]
 
-The new board still needs `machine/MY_BOARD_1_0.h`
-with its own `MACHINE_MODEL` and `MACHINE_CHIPSET`: `MACHINE_MODEL` is
-what distinguishes the products, and `MACHINE_CHIPSET` must match the SoC of
-the board definition being reused.
-Existing examples: `machine/pcb/PCB_K0402WS_V3_0.c`, `machine/HISOURCE_HI_K0402WS_PCB_K0402W_V3_0.c`
-and the six `KEEPLINK_KP_9000_*` revision variants.
+The new board needs its own entry in `machine/machines.json`.
+`MACHINE_CHIPSET` stays with the shared PCB source and must match the SoC of the
+board definition being reused.
+Existing example: `machine/pcb/PCB_K0402WS_V3_0.c` is selected by the
+`HISOURCE_HI_K0402WS_PCB_K0402W_V3_0` entry in `machine/machines.json`, along
+with the six `KEEPLINK_KP_9000_*` revision variants.
 
 Two files that differ only in whitespace or comments are duplicates and should
 be collapsed this way.
 
-[^2]: Always link `machine/<MACHINE>.c` to `machine/pcb/<MACHINE_PCB>.c`, the
-    PCB name belonging to this device, never past it to the file that PCB
-    currently resolves to, even though both links build the same firmware. First,
-    the Makefile runs `readlink machine/$(MACHINE).c` (one non-recursive step)
-    and the Web interface shows that link text as `pcb_ver`, so the GUI must name
-    this machine's PCB, not the resolved target. Second, if `pcb/<MACHINE_PCB>.c`
-    later turns out to be misconfigured, it can be replaced by a regular file and
-    fixed once for every machine linked to it; a machine linked straight past it
-    would keep the wrong configuration.
+[^2]: Always set `pcb` to this device's own PCB filename without `.c`, even
+    when that file is a symlink to a shared definition. The Makefile uses this
+    value for `MACHINE_PCB_NAME`, which the Web interface shows as `pcb_ver`.
+    If `machine/pcb/<MACHINE_PCB>.c` later turns out to be misconfigured, it
+    can be replaced by a regular file and fixed once for every machine using it.
 
-### Optional custom init hook
+### Custom initialization
 
-If the board needs custom initialization, add
-`machine/pcb/<MACHINE_PCB>_init.c` defining `machine_custom_init()`. The Makefile picks the
-file up by name and compiles it.
+When a PCB needs custom initialization, define its `machine_custom_init()`
+hook with `MACHINE_CUSTOM_INIT(body)` at the end of
+`machine/pcb/<MACHINE_PCB>.c`. The macro places the hook in `BANK2`. If no
+custom initialization is needed, omit the macro; the Makefile links a default
+empty hook. Do not add `#pragma constseg BANK2` here: default constants and the
+machine descriptor reside in the fixed `HOME` area so they can be read from
+every code bank.
 
-Boards that need the same hook share one file: keep the code in a single
-`machine/pcb/<MACHINE_PCB>_init.c`,
-and make the other boards' `_init.c` symlinks to it, for example:
-
-```
-ln -s KP_9000_6XH_X2_init.c machine/pcb/MY_BOARD_1_0_init.c
-```
+The hook is compiled with the PCB definition, so every machine that includes
+that PCB source uses the same initialization.
 
 ## Step 3: build and verify
 
@@ -389,20 +411,19 @@ ln -s KP_9000_6XH_X2_init.c machine/pcb/MY_BOARD_1_0_init.c
 make MACHINE=MY_BOARD_1_0 CI=1
 ```
 
-The generated flash image appears as `output/rtlplayground-<version>-MY_BOARD_1_0.bin`. An
-unknown or empty `MACHINE` fails immediately with a message naming the expected
-file, before anything is compiled.
+The generated flash image appears as `output/rtlplayground-<version>-MY_BOARD_1_0.bin`.
+An unknown or empty `MACHINE` fails before anything is compiled.
 
 Then run the checks CI runs:
 
 ```
-make machine_check    # compiles machine/<NAME>.c and its optional _init.c for every machine
+make machine_check    # compiles every selected PCB and any default init hook it needs
 make -C test          # host-side unit tests
 ```
 
-`make machine_check` discovers the definitions with
-`$(wildcard machine/*.c)`, so a new file is covered without registering it
-anywhere. CI (`.github/workflows/build.yml`) runs it on every push and pull
+`make machine_check` checks every entry in `machine/machines.json`, so a new
+target is covered without registering it anywhere else. CI
+(`.github/workflows/build.yml`) runs it on every push and pull
 request, alongside full builds for a 4+2 and an 8+1 board.
 
 A successful compile only proves the definition is syntactically valid. The

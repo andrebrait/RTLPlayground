@@ -108,7 +108,8 @@
 #define RTL837X_SDS_INDACS_CMD			0x3F8
 #define RTL837X_SDS_INDACS_WRITE_DATA	0x400
 #define RTL837X_REG_SDS_MODES			0x7b20
-
+#define  RTL837X_REG_SDS_MODES_MAC8_8221_BIT 22
+#define  RTL837X_REG_SDS_MODES_MAC3_8221_BIT 21
 /*
  * PHY
  */
@@ -395,6 +396,11 @@
 #define EGBW_CPUMODE			0x01
 #endif /* SOC_FAMILY == RTL837X */
 
+
+/*
+ * SMI
+ */
+#define SMI_GLB_CTRL	0x632c
 
 #if SOC_FAMILY == RTL836X
 /* 16-bit registers: write data in SFR a4 (high byte) and a5. No REG_WRITE: its users are RTL837x code */

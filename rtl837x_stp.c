@@ -625,6 +625,8 @@ static void stp_loop_hold_peer(uint8_t port, uint8_t by) __reentrant
 		stp_forget(port);
 		stp_tcwhile[port] = 0;
 	}
+	if (stp_state_get(port) != STP_DISCARDING)
+		stp_state_set(port, STP_DISCARDING);
 	stp_loop_held[port] = by + 1;
 	stp_backup |= (uint16_t)1 << port;
 	port_timers[port] = FWD_TICKS;
@@ -1051,6 +1053,8 @@ void stp_in(void) __banked
 
 	/* BPDU guard: an edge-facing port must never see a BPDU - shut it down. */
 	if (stp_pflags[port] & STP_PF_BPDUGUARD) {
+		if (stp_pflags[port] & STP_PF_TRIPPED)
+			return;
 		print_string("STP: BPDU guard tripped, disabling port ");
 		print_port_nl(port);
 		stp_pflags[port] |= STP_PF_TRIPPED;
@@ -1127,9 +1131,11 @@ void stp_in(void) __banked
 
 	if ((stp_pflags[port] & STP_PF_ROOTGUARD)
 	    && cmpBytes((__xdata uint8_t *)&STP_I->root, (__xdata uint8_t *)&root_bridge, 8) < 0) {
-		print_string("STP: root guard blocking port ");
-		print_port_nl(port);
-		stp_state_set(port, STP_DISCARDING);
+		if (stp_state_get(port) != STP_DISCARDING) {
+			print_string("STP: root guard blocking port ");
+			print_port_nl(port);
+			stp_state_set(port, STP_DISCARDING);
+		}
 		port_timers[port] = FWD_TICKS;
 		stp_pflags[port] &= ~STP_PF_OPEREDGE;
 		return;
@@ -1302,6 +1308,11 @@ void stp_timers(void) __banked
 					stp_seen_stp &= ~((uint16_t)1 << stp_i);
 					stp_seen_rstp &= ~((uint16_t)1 << stp_i);
 					stp_mdelay[stp_i] = STP_MIGRATE;
+					if (stp_pflags[stp_i] & STP_PF_ADMEDGE) {
+						port_timers[stp_i] = 0;
+						stp_pflags[stp_i] |= STP_PF_OPEREDGE;
+						stp_state_set(stp_i, STP_FORWARDING);
+					}
 				} else {
 					port_timers[stp_i] = 0;
 					stp_info_while[stp_i] = 0;

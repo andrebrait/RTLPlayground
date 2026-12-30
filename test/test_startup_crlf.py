@@ -44,10 +44,7 @@ uint8_t flash_buf[256],cmd_buffer[64],save_cmd,err_status;
 uint8_t sfr_data[4],cmd_words_len,cmd_words_b[15],atoi_results_u8;
 uint16_t atoi_results_short;
 uint32_t rx_limits[10];
-const struct machine machine={.phys_to_log_port={
-    MACHINE_MIN_PORT,MACHINE_MIN_PORT+1,MACHINE_MIN_PORT+2,
-    MACHINE_MIN_PORT+3,MACHINE_MIN_PORT+4,MACHINE_MIN_PORT+5,
-    MACHINE_MIN_PORT+6,MACHINE_MIN_PORT+7,MACHINE_MIN_PORT+8}};
+int8_t phys_to_log_port(uint8_t phys_port){return phys_port-1+MACHINE_MIN_PORT;}
 void parse_mtu(void);
 unsigned rx_port(uint16_t address){
     assert(address>=0x1250&&((address-0x1250)&255)==0);
@@ -118,10 +115,10 @@ puts("startup replay, 1522-byte defaults, port bounds and saved MTU override pas
 }
 """
 (out/'startup_crlf.c').write_text(harness+body+tests)
-for board in ('MOKERLINK_ZX_SWTGW218AS','KEEPLINK_KP_9000_6XHML_X2_2M_PCB43_V1_1'):
-    binary=out/('test_startup_crlf_'+board)
+for chipset in ('RTL8373','RTL8372'):
+    binary=out/('test_startup_crlf_'+chipset)
     subprocess.run(['gcc','-std=gnu11','-Wall','-Wextra','-Werror','-Wno-pointer-sign',
-        '-g','-fsanitize=address,undefined','-fno-omit-frame-pointer','-no-pie',
-        '-I'+str(root),'-DMACHINE_NAME='+board,str(out/'startup_crlf.c'),
+        '-g','-fsanitize=address,undefined','-fno-sanitize-recover=undefined','-fno-omit-frame-pointer','-no-pie',
+        '-I'+str(root),'-DMACHINE_CHIPSET='+chipset,str(out/'startup_crlf.c'),
         '-o',str(binary)],check=True)
     subprocess.run([str(binary)],check=True)

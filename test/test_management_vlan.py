@@ -35,11 +35,12 @@ static bool receive_one(void) { bool p = pending; pending = false; return p; }
 #define RX_BUDGET 4
 void stp_in(void) { assert(0); }
 void lacp_in(void) { assert(0); }
-bool lldp_in(void) { lldp_calls++; uip_len = 0; return true; }
+bool lldp_receive(void) { lldp_calls++; uip_len = 0; return true; }
 uint8_t igmp_packet_handler(void) { assert(0); return 0; }
 void uip_arp_arpin(void) { arp_calls++; uip_len = 0; }
 void uip_rx_ip_input(void) { ip_calls++; uip_len = 0; }
 void uip_arp_out(void) { assert(0); }
+void uip_split_output(void) { assert(0); }
 void print_string(const char *s) { (void)s; }
 '''
 # handle_rx() once more as the RTL837x builds it: DHCP snooping and the ACL trap frames for other stations
@@ -148,7 +149,7 @@ with tempfile.TemporaryDirectory(prefix="rtl-management-vlan-") as temp:
         "-std=gnu11", "-g", "-O1", "-Wall", "-Wextra", "-Werror",
         "-Wno-unknown-pragmas", "-Wno-pointer-sign", "-fpack-struct=1",
         "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
-        "-DRTLP_HOST_TEST", "-DMACHINE_NAME=TPLINK_TL_SG108PE_V5",
+        "-DRTLP_HOST_TEST", "-DMACHINE_CHIPSET=RTL8370",
         "-include", str(root / "test/sdcc_shim.h"),
         "-I" + str(root / "test"), "-I" + str(root),
         "-I" + str(root / "uip"), "-I" + str(root / "httpd"),

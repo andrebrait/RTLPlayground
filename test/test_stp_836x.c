@@ -18,8 +18,7 @@ bool stp_enabled, lldp_enabled;
 volatile uint32_t ticks;	/* timer.c's clock; stp_setup() arms stp_step from it */
 struct uip_eth_addr uip_ethaddr = {.addr = {2, 1, 2, 3, 4, 5}};
 const struct machine machine = {
-    .phys_to_log_port = {0, 1, 2, 3, 4, 5, 6, 7, 0xff},
-    .log_to_phys_port = {1, 2, 3, 4, 5, 6, 7, 8, 0}
+    .log_to_phys_port = {1, 2, 3, 4, 5, 6, 7, 8, NOP}
 };
 struct machine_runtime machine_detected;
 volatile uint8_t SFR_DATA_0, SFR_DATA_8, SFR_DATA_16, SFR_DATA_24;

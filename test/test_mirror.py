@@ -34,12 +34,14 @@ uint8_t cmd_buffer[CMD_BUF_SIZE], cmd_words_len, cmd_words_b[N_WORDS];
 uint8_t err_status, atoi_results_u8;
 volatile uint8_t sfr_data[4];
 const struct machine machine = {
-    .phys_to_log_port = {
-        MACHINE_MIN_PORT + 2, MACHINE_MIN_PORT, MACHINE_MIN_PORT + 1,
-        MACHINE_MIN_PORT + 3, MACHINE_MIN_PORT + 4, MACHINE_MIN_PORT + 5,
-        MACHINE_MIN_PORT + 6, MACHINE_MIN_PORT + 7, MACHINE_MIN_PORT + 8
+    .log_to_phys_port = {
+        [MACHINE_MIN_PORT] = 2, 3, 1, 4, 5, 6,
+#if MACHINE_MIN_PORT == 0
+        7, 8, 9
+#endif
     }
 };
+#include "machine.c"
 int tests_run, tests_failed;
 static unsigned writes, reads;
 static uint8_t monitor;
@@ -109,9 +111,9 @@ int main(void)
               monitor == 0xff && rx_mask == 0xffff && tx_mask == 0xffff, invalid[i]);
     }
 
-    uint8_t p1 = machine.phys_to_log_port[0];
-    uint8_t p2 = machine.phys_to_log_port[1];
-    uint8_t p3 = machine.phys_to_log_port[2];
+    uint8_t p1 = phys_to_log_port(1);
+    uint8_t p2 = phys_to_log_port(2);
+    uint8_t p3 = phys_to_log_port(3);
     valid("mirror 2 3r", p2, PORT_BIT(p3), 0);
     valid("mirror 2 3t", p2, 0, PORT_BIT(p3));
     valid("mirror 2 3", p2, PORT_BIT(p3), PORT_BIT(p3));
@@ -127,7 +129,7 @@ int main(void)
     /* Every front-panel mapping: valid user ports, never the logical CPU port. */
     for (unsigned i = 0; i < 9; i++) {
         char command[32];
-        uint8_t p = machine.phys_to_log_port[i];
+        uint8_t p = phys_to_log_port(i + 1);
         snprintf(command, sizeof(command), "mirror %u 1", i + 1);
         if (MACHINE_PORT_VALID(p)) {
             valid(command, p, PORT_BIT(p1), PORT_BIT(p1));

@@ -29,7 +29,8 @@ harness = r'''
 uint8_t cmd_buffer[CMD_BUF_SIZE], cmd_words_len, cmd_words_b[15];
 uint8_t err_status, atoi_results_u8;
 volatile uint8_t sfr_data[4];
-const struct machine machine = {.phys_to_log_port = {0,1,2,3,4,5,6,7,8}};
+const struct machine machine = {.log_to_phys_port = {1,2,3,4,5,6,7,8,9}};
+#include "machine.c"
 int tests_run, tests_failed;
 static unsigned writes, reads;
 static uint16_t members, lacp;
