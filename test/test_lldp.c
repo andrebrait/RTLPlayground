@@ -119,7 +119,7 @@ static bool frame(uint8_t port, uint8_t chassis_subtype, const char *chassis, ui
 	*p++ = 0;
 	*p++ = 0;
 	uip_len = p - uip_buf;
-	return lldp_in();
+	return lldp_receive();
 }
 
 static int nb_count(void)
@@ -178,7 +178,7 @@ static void ids(const uint8_t *chassis, uint16_t chassis_len, const uint8_t *por
 static bool rx_end(void)
 {
 	tlv(LLDP_END_TLV_TYPE, "", 0);
-	return lldp_in();
+	return lldp_receive();
 }
 
 static const char *nb_json(void)
@@ -333,7 +333,7 @@ static bool add_tlv(const uint8_t *tlv, uint8_t n)
 	*p++ = 0;
 	*p++ = 0;
 	uip_len = p - uip_buf;
-	return lldp_in();
+	return lldp_receive();
 }
 int main(void)
 {
@@ -423,7 +423,7 @@ int main(void)
 	for (cut = 0; cut < full; cut++) {
 		lldp_init();
 		uip_len = cut;
-		lldp_in();
+		lldp_receive();
 		if (nb_count() && cut != full - 6 && cut != full - 2)
 			bad++;
 	}

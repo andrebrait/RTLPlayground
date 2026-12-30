@@ -35,7 +35,7 @@ static bool receive_one(void) { bool p = pending; pending = false; return p; }
 #define RX_BUDGET 4
 void stp_in(void) { assert(0); }
 void lacp_in(void) { assert(0); }
-bool lldp_in(void) { lldp_calls++; uip_len = 0; return true; }
+bool lldp_receive(void) { lldp_calls++; uip_len = 0; return true; }
 uint8_t igmp_packet_handler(void) { assert(0); return 0; }
 void uip_arp_arpin(void) { arp_calls++; uip_len = 0; }
 void uip_rx_ip_input(void) { ip_calls++; uip_len = 0; }

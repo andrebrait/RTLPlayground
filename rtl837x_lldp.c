@@ -405,7 +405,7 @@ static __xdata struct lldp_neighbor *lldp_slot(void) __reentrant
     return oldest;
 }
 
-bool lldp_in(void) __banked __reentrant
+bool lldp_receive(void) __banked __reentrant
 {
     __xdata uint8_t *p;
     __xdata uint8_t *end;
