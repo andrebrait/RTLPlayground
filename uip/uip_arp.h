@@ -103,6 +103,11 @@ void uip_arp_out(void) __banked;
 /* An ARP request for the default router into uip_buf, for tcpip_output() */
 void uip_arp_request_draddr(void) __banked;
 
+/* Return 1 if uip_arp_out() can build the frame for ipaddr without sending
+   an ARP request first (the ARP table has an entry for it, or it is the
+   broadcast address). */
+uint8_t uip_arp_has(__xdata u16_t * __xdata ipaddr) __banked;
+
 /* The uip_arp_timer() function should be called every ten seconds. It
    is responsible for flushing old entries in the ARP table. */
 void uip_arp_timer(void) __banked;

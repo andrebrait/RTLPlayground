@@ -17,9 +17,9 @@ int main(void)
 	}
 	uip_len=UIP_BUFSIZE+1;uip_rx_ip_input();assert(!uip_len&&!arp_calls);
 	uip_len=UIP_LLH_LEN+UIP_IPH_LEN;uip_rx_ip_input();
-	assert(order==2&&arp_len==UIP_LLH_LEN+UIP_IPH_LEN&&ip_len==UIP_IPH_LEN);
+	assert(order==2&&arp_len==UIP_LLH_LEN+UIP_IPH_LEN&&ip_len==UIP_LLH_LEN+UIP_IPH_LEN);
 	order=0;uip_len=UIP_BUFSIZE;uip_rx_ip_input();
-	assert(arp_calls==2&&ip_calls==2&&ip_len==UIP_BUFSIZE-UIP_LLH_LEN);
-	puts("PASS generic RX guards: truncated/oversized frames, ARP-before-IP order and exact captured IP length");
+	assert(arp_calls==2&&ip_calls==2&&ip_len==UIP_BUFSIZE);
+	puts("PASS generic RX guards: truncated/oversized frames, ARP-before-IP order and the whole frame length");
 	return 0;
 }

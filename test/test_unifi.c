@@ -15,7 +15,7 @@
 #include "../unifi.c"
 
 /* What unifi.c needs from the rest of the firmware */
-__xdata uint32_t uptime_secs;
+__xdata uint32_t second_counter;
 __xdata uint8_t sfr_data[4];
 __xdata uint8_t cmd_buffer[CMD_BUF_SIZE];
 __xdata uint8_t cmd_words_len;
@@ -131,9 +131,11 @@ __xdata struct lldp_neighbor lldp_nb[LLDP_NB_MAX] = {
  * powered down. ASIC ports 0..2 are unused. */
 const struct machine machine = {
 	.isRTL8373 = 0,
-	.n_10g = 1,
-	.log_to_phys_port = { 0, 0, 0, 5, 1, 2, 3, 4, 6 },
-	.is_sfp = { 0, 0, 0, 0, 0, 0, 0, 0, 1 },
+	.log_to_phys_port = { NOP, NOP, NOP, 5, 1, 2, 3, 4, 6 },
+	.sds_settings = {
+		{ .usage = SDS_EPHY, .sds_settings_t.ephy.type = RTL8261BE },
+		{ .usage = SDS_SFP },
+	},
 };
 static int link_fail, stat_fail, stat_calls, speed_fail, admin_fail;
 static uint64_t stat_bump;
@@ -361,8 +363,8 @@ static void acks(int keep_last)
 /* Runs an inform up to the reply */
 static void inform(void)
 {
-	if (uptime_secs < unifi.next)
-		uptime_secs = unifi.next;
+	if (second_counter < unifi.next)
+		second_counter = unifi.next;
 	ticks();
 	req_len = 0;
 	appcall(UIP_CONNECTED, 0, 0);
@@ -453,7 +455,7 @@ static void test_request(void)
 	memcpy(uip_hostaddr, ip, 4);
 	memcpy(uip_netmask, mask, 4);	/* set, and must stay out of the inform */
 	fake_conn.mss = 300;
-	uptime_secs = 1234;
+	second_counter = 1234;
 	cmd("unifi on");
 	inform();
 	check(connects == 1 && !memcmp(connect_addr, dns_state.addr, 4) && connect_port == HTONS(8080),
@@ -545,7 +547,7 @@ static void test_request(void)
 	appcall(UIP_NEWDATA, nf, sizeof(nf) - 1);
 
 	/* Another client takes the resolver over before its answer is read */
-	uptime_secs = unifi.next;
+	second_counter = unifi.next;
 	unifi_tick();
 	strcpy(dns_state.name, "pool.ntp.org");
 	unifi_tick();
@@ -559,7 +561,7 @@ static void test_request(void)
 
 static void test_rexmit(void)
 {
-	uptime_secs = unifi.next;
+	second_counter = unifi.next;
 	ticks();
 	check(unifi.phase == U_SEND, "send: the next inform after one interval");
 	appcall(UIP_CONNECTED, 0, 0);
@@ -573,7 +575,7 @@ static void test_rexmit(void)
 	appcall(UIP_ACKDATA | UIP_NEWDATA, "HTTP/1.1 400 Bad", 16);
 	check(unifi.err == UE_HTTP && uip_flags == UIP_ABORT && !unifi.conn,
 	      "send: a reply before the request is taken fails the inform");
-	uptime_secs = unifi.next;
+	second_counter = unifi.next;
 	ticks();
 	appcall(UIP_CONNECTED, 0, 0);
 	lldp_resends = 0;
@@ -601,7 +603,7 @@ static void test_replies(void)
 	check(uip_flags == UIP_CLOSE && unifi.phase == U_REPLY, "reply: complete at Content-Length, then closed");
 	ticks();
 	check(unifi.phase == U_IDLE && unifi.status == 200 && !unifi.err && !strcmp(unifi.type, "noop")
-	      && unifi.next == uptime_secs + 10,
+	      && unifi.next == second_counter + 10,
 	      "reply: 200 decrypted and its _type kept");
 
 	inform();
@@ -625,7 +627,7 @@ static void test_replies(void)
 	      "reply: a 404 that carries the FIN");
 
 	/* The reply arrives with the acknowledgement of the last request bytes */
-	uptime_secs = unifi.next;
+	second_counter = unifi.next;
 	ticks();
 	appcall(UIP_CONNECTED, 0, 0);
 	acks(1);
@@ -769,7 +771,7 @@ static void test_adopt(void)
 	answer("{\"_type\":\"setparam\",\"mgmt_cfg\":\"capability=notif\\nauthkey=00112233445566778899"
 	       "AABBCCDDEEFF\\ncfgversion=cfe5c9df7757b6f5\\nuse_aes_gcm=true\\n\",\"server_time_in_utc\":\"1\"}");
 	check(unifi.adopted && !memcmp(unifi.key, newkey, 16) && !strcmp(unifi.cfgver, "cfe5c9df7757b6f5")
-	      && unifi.next == uptime_secs && !unifi.keyed,
+	      && unifi.next == second_counter && !unifi.keyed,
 	      "adopt: the authkey and cfgversion are taken, and the next inform is due");
 	check(saves == 1 && !erases && !memcmp(sector, "UNF4", 4) && !memcmp(sector + 12, newkey, 16)
 	      && !strcmp((char *)sector + 28, "cfe5c9df7757b6f5"),
@@ -793,7 +795,7 @@ static void test_adopt(void)
 
 	inform();
 	answer("{\"_type\":\"noop\",\"interval\":18,\"server_time_in_utc\":\"1\"}");
-	check(unifi.interval == 18 && unifi.next == uptime_secs + 18 && saves == 2,
+	check(unifi.interval == 18 && unifi.next == second_counter + 18 && saves == 2,
 	      "noop: the controller's interval paces the informs");
 	inform();
 	answer("{\"_type\":\"noop\",\"interval\":2}");
@@ -803,7 +805,7 @@ static void test_adopt(void)
 	check(unifi.interval == 18, "noop: an interval above 3600 s is ignored, whatever its length");
 	inform();
 	answer("{\"_type\":\"reboot\",\"reboot_type\":\"soft\"}");
-	check(unifi.next == uptime_secs + 18 && !strcmp(unifi.type, "reboot"),
+	check(unifi.next == second_counter + 18 && !strcmp(unifi.type, "reboot"),
 	      "reply: a command not handled waits the interval");
 
 	/* A reboot: the adoption comes back, and the boot is counted again */
@@ -820,7 +822,7 @@ static void test_adopt(void)
 
 	answer("{\"_type\":\"setdefault\"}");
 	check(!unifi.adopted && !memcmp(unifi.key, key, 16) && !unifi.cfgver[0] && saves == 4
-	      && !memcmp(last_rec() + 12, key, 16) && last_rec()[8] == 2 && unifi.next == uptime_secs,
+	      && !memcmp(last_rec() + 12, key, 16) && last_rec()[8] == 2 && unifi.next == second_counter,
 	      "setdefault: back to the default key, saved");
 
 	cur_key = key;
@@ -955,7 +957,7 @@ static void test_bounds(void)
 	cmd("unifi on");
 	uint32_t b = unifi.boot;
 	int c = connects;
-	uptime_secs += 100;
+	second_counter += 100;
 	ticks();
 	check(unifi.err == UE_FLASH && connects == c && unifi.phase == U_IDLE && unifi.unsaved,
 	      "flash: the boot counter must reach flash before an inform under the authkey");
@@ -975,14 +977,14 @@ static void test_bounds(void)
 	cmd("unifi on");
 	int before = saves;
 	for (int i = 0; i < 6; i++) {
-		uptime_secs += 100;
+		second_counter += 100;
 		ticks();
 	}
 	check(saves == before + 3 && unifi.err == UE_FLASH && connects == c + 1,
 	      "flash: a broken flash is not worn by endless retries");
 	cmd("unifi forget");
 	c = connects;
-	uptime_secs += 100;
+	second_counter += 100;
 	ticks();
 	check(!unifi.adopted && unifi.unsaved && connects == c + 1,
 	      "flash: a failed save does not stop informs under the public default key");
@@ -1142,13 +1144,13 @@ static void test_upgrade(void)
 	inform();
 	answer("{\"_type\":\"upgrade\",\"url\":\"https://fw-download.ubnt.com/x.bin\",\"md5sum\":\"00\","
 	       "\"version\":\"2.1.10.1022\",\"datetime\":\"x\"}");
-	check(!strcmp(unifi.version, "2.1.10.1022") && unifi.next == uptime_secs && !strcmp((char *)last_rec() + 45, "2.1.10.1022"),
+	check(!strcmp(unifi.version, "2.1.10.1022") && unifi.next == second_counter && !strcmp((char *)last_rec() + 45, "2.1.10.1022"),
 	      "upgrade: the offered version is reported from now on, saved, and the next inform is due");
 	inform();
 	j = req_json();
 	check(j && strstr(j, "\"version\":\"2.1.10.1022\""), "upgrade: the inform reports it");
 	answer("{\"_type\":\"upgrade\",\"version\":\"2.1.10.1022\"}");
-	check(unifi.next != uptime_secs, "upgrade: the same version again changes nothing");
+	check(unifi.next != second_counter, "upgrade: the same version again changes nothing");
 	inform();
 	answer("{\"_type\":\"upgrade\",\"version\":\"2.1.10.10\"}");
 	check(!strcmp(unifi.version, "2.1.10.10"), "upgrade: a shorter version that is a prefix is taken");
@@ -1313,7 +1315,7 @@ static void test_apply(void)
 	check(err_status != ERR_OK && !ua_mask, "apply: an unknown area is refused");
 	strcpy(unifi.cfgver, "1111");
 	cmd("unifi apply all");
-	check(ua_mask == UA_ALL && !unifi.cfgver[0] && unifi.next == uptime_secs,
+	check(ua_mask == UA_ALL && !unifi.cfgver[0] && unifi.next == second_counter,
 	      "apply: all areas; the cfgversion is forgotten so that the controller sends its settings");
 	inform();
 	j = req_json();
@@ -1585,13 +1587,13 @@ static void test_apply(void)
 	ran[0] = 0;
 	answer("{\"_type\":\"setparam\",\"cfgversion\":\"0000000000000018\",\"system_cfg\":\""
 	       "switch.vlan.1.id=1\\nswitch.vlan.1.mode=untagged\\n\"}");
-	check(!ran[0] && !unifi.cfgver[0] && unifi.next != uptime_secs,
+	check(!ran[0] && !unifi.cfgver[0] && unifi.next != second_counter,
 	      "apply: without an uplink the VLANs wait, no cfgversion is reported, and the retry waits the interval");
 	inform();
 	ran[0] = 0;
 	answer("{\"_type\":\"setparam\",\"cfgversion\":\"0000000000000018\",\"system_cfg\":\""
 	       "switch.vlan.1.id=1\\nswitch.vlan.1.mode=untagged\\n\"}");
-	check(!ran[0] && !unifi.cfgver[0] && unifi.next != uptime_secs, "apply: a second unmapped reply waits again");
+	check(!ran[0] && !unifi.cfgver[0] && unifi.next != second_counter, "apply: a second unmapped reply waits again");
 	rx_ingress = 8;
 	inform();
 	ran[0] = 0;

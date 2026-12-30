@@ -232,7 +232,7 @@ static uint8_t acl_port(void)
 
 	if (port > 8)
 		return ACL_BAD;
-	port = machine.phys_to_log_port[port];
+	port = phys_to_log_port(port + 1);
 	if (!MACHINE_PORT_VALID(port))
 		return ACL_BAD;
 	acl_p++;

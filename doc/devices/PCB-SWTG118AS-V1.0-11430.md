@@ -5,6 +5,7 @@
 | Brand | Type | Managed | PCB | Flash | Chip RTL |
 | --- | --- | --- | --- | --- | --- |
 | DOTX | DX-1009N | No | PCB-SWTG118AS-V1.0-11430 | W25Q40 (512 KiB) | RTL8373 |
+| Horaco | LG-SWTG018AS / HC-ST0910G | No | PCB-SWTG118AS-V1.0-11430 | W25Q40 (512 KiB) | RTL8373 |
 
 ### Label specifications
 
@@ -22,8 +23,9 @@ make MACHINE=DOTX_DX_1009N CI=1
 ```
 
 This target uses the independent board definition
-`machine/pcb/PCB_SWTG118AS_V1_0_11430.c`. The machine entry
-`machine/DOTX_DX_1009N.c` is a symlink to that definition.
+`machine/pcb/PCB_SWTG118AS_V1_0_11430.c`. The machine description
+The `DOTX_DX_1009N` entry in `machine/machines.json` selects that PCB and
+provides the model name.
 
 ### What works
 

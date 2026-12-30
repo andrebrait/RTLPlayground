@@ -27,8 +27,7 @@ __xdata uint16_t metrics_len;
 const struct machine machine = {
 	.machine_name = "TESTBOARD",
 	.log_to_phys_port = {1, 2, 3, 4, 5, 6, 7, 8, 9},
-	.is_sfp = {[8] = 1},
-	.sfp_port = {{.pin_los = 5}, {.pin_los = GPIO_NA}},
+	.sds_settings[1] = { .usage = SDS_SFP, .sds_settings_t.sfp.pin_los = 5 },
 };
 char port_names[9][PORT_NAME_SIZE];
 char hostname[24] = "sw-test";
@@ -56,7 +55,7 @@ bool snmp_hw_stat(uint8_t port, uint8_t sel, bool high, bool low, struct snmp_co
 }
 bool sfp_read_block(uint8_t slot, uint8_t reg, uint8_t len)
 {
-	assert(slot == 0 && len <= 16 && reg + len <= 256);
+	assert(slot == 1 && len <= 16 && reg + len <= 256);
 	if (reg == fail_a2)
 		return false;
 	memcpy(sfp_buf, a2 + reg, len);
@@ -67,7 +66,7 @@ void reg_read_m(uint16_t reg)
 	uint32_t v = reg == RTL837X_TM_RESULT ? 0x1700 : 0;
 	sfr_data[0] = v >> 24; sfr_data[1] = v >> 16; sfr_data[2] = v >> 8; sfr_data[3] = v;
 }
-void read_reg_timer(uint32_t *tmr) { *tmr = 1000; }	/* uptime seconds, as ntp_uptime() reads it */
+uint32_t second_counter = 1000;
 
 static void fixture(void)
 {
@@ -76,11 +75,11 @@ static void fixture(void)
 	ntp_state.synced = 1;
 	ntp_state.utc = 1793531514;
 	ntp_state.at = 100;
-	sfp_pins_last = 0x30;	/* slot 0 present, LOS clear; slot 1 absent */
-	sfp_options[0] = 0x60;	/* DDM implemented, internally calibrated */
-	strcpy(sfp_module_vendor[0], "FS");
-	strcpy(sfp_module_model[0], "SFP-10GSR-85");
-	strcpy(sfp_module_serial[0], "S123");
+	sfp_pins_last = 0x03;	/* slot 1 (MAC 8) present, LOS clear; slot 0 absent */
+	sfp_options[1] = 0x60;	/* DDM implemented, internally calibrated */
+	strcpy(sfp_module_vendor[1], "FS");
+	strcpy(sfp_module_model[1], "SFP-10GSR-85");
+	strcpy(sfp_module_serial[1], "S123");
 	memcpy(a2 + 224, (uint8_t[]){0xfe, 0xc0, 0x80, 0xe8, 0x0b, 0xb8, 0x13, 0x88, 0x0f, 0xa0}, 10);
 	fail_port = fail_sel = fail_a2 = -1;
 }
@@ -262,13 +261,13 @@ static void test_mib(void)
 
 static void pull_module(void)
 {
-	sfp_pins_last |= 0x01;
+	sfp_pins_last |= 0x10;
 }
 
 static void test_sfp_external_calibration(void)
 {
 	fixture();
-	sfp_options[0] = 0x70;	/* DDM implemented, internally and externally calibrated flags */
+	sfp_options[1] = 0x70;	/* DDM implemented, internally and externally calibrated flags */
 	const char *s = render(false, NULL);
 	expect_valid(s);
 	expect_line(s, "rtlplayground_sfp_external_calibration{device=\"lan9\"} 1\n");

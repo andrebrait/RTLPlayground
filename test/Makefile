@@ -37,6 +37,9 @@ GC_CFLAGS := $(shell printf 'int main(void){return 0;}\n' | $(CC) -Werror -ffunc
 
 BUILDDIR = build
 
+# The TP-Link TL-SG108PE V5, as the Makefile passes its PCB source's settings
+TPLINK = -DMACHINE_CHIPSET=RTL8370 -DMACHINE_POE_PORTS=4 '-DFRIENDLY_NAME="TP-Link TL-SG108PE V5"'
+
 # One binary per subsystem under test.
 TESTS = $(BUILDDIR)/test_cmd_editor \
         $(BUILDDIR)/test_port_tables \
@@ -58,10 +61,11 @@ TESTS = $(BUILDDIR)/test_cmd_editor \
         $(BUILDDIR)/test_rtl836x_nic \
         $(BUILDDIR)/test_page_json_836x \
         $(BUILDDIR)/test_rtl836x_phy \
-        $(BUILDDIR)/test_igmp
+        $(BUILDDIR)/test_igmp \
+        $(BUILDDIR)/test_uip_split
 
 TESTS += $(BUILDDIR)/test_trap_836x $(BUILDDIR)/test_trap_837x
-$(BUILDDIR)/test_trap_836x: CFLAGS += -DMACHINE_NAME=TPLINK_TL_SG108PE_V5
+$(BUILDDIR)/test_trap_836x: CFLAGS += $(TPLINK)
 $(BUILDDIR)/test_trap_836x $(BUILDDIR)/test_trap_837x: test_trap.c $(SRCROOT)/rtl837x_trap.c | $(BUILDDIR)
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
 
@@ -69,15 +73,15 @@ $(BUILDDIR)/test_trap_836x $(BUILDDIR)/test_trap_837x: test_trap.c $(SRCROOT)/rt
 # stands in for the two headers a firmware build generates.
 TABLE_ENV = support.c hw_mock.c env_tables.c $(SRCROOT)/cmd_editor.c \
             $(SRCROOT)/rtl837x_port.c $(SRCROOT)/rtl837x_pause.c $(SRCROOT)/httpd/page_impl.c \
-            $(SRCROOT)/httpd/html_out.c $(SRCROOT)/vlan.c \
+            $(SRCROOT)/httpd/html_out.c $(SRCROOT)/machine.c $(SRCROOT)/vlan.c \
             $(SRCROOT)/rtl837x_storm.c $(SRCROOT)/rtl837x_meter.c
 
 # rtl837x_acl.c and rtl837x_acl_cmd.c are compiled UNMODIFIED from the firmware tree.
 TESTS += $(BUILDDIR)/test_acl $(BUILDDIR)/test_dhcp_snoop $(BUILDDIR)/test_storm
-$(BUILDDIR)/test_acl: test_acl.c support.c hw_mock.c env_tables.c $(SRCROOT)/cmd_editor.c $(SRCROOT)/rtl837x_acl.c $(SRCROOT)/rtl837x_acl_cmd.c $(SRCROOT)/rtl837x_storm.c $(SRCROOT)/rtl837x_meter.c hw_mock.h | $(BUILDDIR)
+$(BUILDDIR)/test_acl: test_acl.c support.c hw_mock.c env_tables.c $(SRCROOT)/machine.c $(SRCROOT)/cmd_editor.c $(SRCROOT)/rtl837x_acl.c $(SRCROOT)/rtl837x_acl_cmd.c $(SRCROOT)/rtl837x_storm.c $(SRCROOT)/rtl837x_meter.c hw_mock.h | $(BUILDDIR)
 	$(CC) $(CFLAGS) $(filter %.c,$^) -o $@ $(LDFLAGS)
 
-$(BUILDDIR)/test_dhcp_snoop: test_dhcp_snoop.c support.c hw_mock.c env_tables.c $(SRCROOT)/cmd_editor.c $(SRCROOT)/rtl837x_acl.c $(SRCROOT)/rtl837x_dhcp_snoop.c $(SRCROOT)/rtl837x_meter.c hw_mock.h | $(BUILDDIR)
+$(BUILDDIR)/test_dhcp_snoop: test_dhcp_snoop.c support.c hw_mock.c env_tables.c $(SRCROOT)/machine.c $(SRCROOT)/cmd_editor.c $(SRCROOT)/rtl837x_acl.c $(SRCROOT)/rtl837x_dhcp_snoop.c $(SRCROOT)/rtl837x_meter.c hw_mock.h | $(BUILDDIR)
 	$(CC) $(CFLAGS) $(filter %.c,$^) -o $@ $(LDFLAGS)
 
 $(BUILDDIR)/test_storm: test_storm.c $(TABLE_ENV) hw_mock.h | $(BUILDDIR)
@@ -107,20 +111,20 @@ $(BUILDDIR)/test_aes_gcm: test_aes_gcm.c gcm_vectors.h $(SRCROOT)/crypto/aes_gcm
 
 # unifi.c and aes_gcm.c are included by the test
 TESTS += $(BUILDDIR)/test_unifi
-$(BUILDDIR)/test_unifi: test_unifi.c $(SRCROOT)/unifi.c $(SRCROOT)/unifi_apply.c $(SRCROOT)/unifi.h $(SRCROOT)/dns.h $(SRCROOT)/snmp_hw.h $(SRCROOT)/machine.h $(SRCROOT)/crypto/aes_gcm.c $(SRCROOT)/crypto/aes_gcm.h $(SRCROOT)/rtl837x_lldp.h $(SRCROOT)/poe.h | $(BUILDDIR)
-	$(CC) $(CFLAGS) -DUNIFI $< -o $@ $(LDFLAGS)
+$(BUILDDIR)/test_unifi: test_unifi.c $(SRCROOT)/machine.c $(SRCROOT)/unifi.c $(SRCROOT)/unifi_apply.c $(SRCROOT)/unifi.h $(SRCROOT)/dns.h $(SRCROOT)/snmp_hw.h $(SRCROOT)/machine.h $(SRCROOT)/crypto/aes_gcm.c $(SRCROOT)/crypto/aes_gcm.h $(SRCROOT)/rtl837x_lldp.h $(SRCROOT)/poe.h | $(BUILDDIR)
+	$(CC) $(CFLAGS) -DUNIFI $< $(SRCROOT)/machine.c -o $@ $(LDFLAGS)
 
 TESTS += $(BUILDDIR)/test_cable_836x
 $(BUILDDIR)/test_cable_836x: test_cable_836x.c $(SRCROOT)/rtl837x_cabletest.c $(SRCROOT)/timer.c | $(BUILDDIR)
-	$(CC) $(CFLAGS) -DMACHINE_NAME=TPLINK_TL_SG108PE_V5 $< $(SRCROOT)/timer.c -o $@ $(LDFLAGS)
+	$(CC) $(CFLAGS) $(TPLINK) $< $(SRCROOT)/timer.c -o $@ $(LDFLAGS)
 
 # Prometheus exporter: metrics.c is included by the test, metrics_cli.c is linked.
 TESTS += $(BUILDDIR)/test_metrics
 $(BUILDDIR)/test_metrics: test_metrics.c $(SRCROOT)/metrics.c $(SRCROOT)/metrics_cli.c $(SRCROOT)/metrics.h | $(BUILDDIR)
-	$(CC) $(CFLAGS) -DPROMETHEUS test_metrics.c $(SRCROOT)/metrics_cli.c -o $@ $(LDFLAGS)
+	$(CC) $(CFLAGS) -DPROMETHEUS test_metrics.c $(SRCROOT)/metrics_cli.c $(SRCROOT)/machine.c -o $@ $(LDFLAGS)
 TESTS += $(BUILDDIR)/test_metrics_http
-$(BUILDDIR)/test_metrics_http: test_metrics_http.c test_httpd_tx.c $(SRCROOT)/metrics_tcp.c $(SRCROOT)/httpd/httpd.c $(SRCROOT)/httpd/html_out.c $(SRCROOT)/uip/uip.c $(SRCROOT)/sessions.c $(SRCROOT)/timer.c | $(BUILDDIR)
-	$(CC) $(CFLAGS) -DPROMETHEUS test_metrics_http.c $(SRCROOT)/metrics_tcp.c $(SRCROOT)/httpd/httpd.c $(SRCROOT)/httpd/html_out.c $(SRCROOT)/uip/uip.c $(SRCROOT)/sessions.c $(SRCROOT)/timer.c -o $@ $(LDFLAGS)
+$(BUILDDIR)/test_metrics_http: test_metrics_http.c test_httpd_tx.c $(SRCROOT)/metrics_tcp.c $(SRCROOT)/httpd/httpd.c $(SRCROOT)/httpd/html_out.c $(SRCROOT)/uip/uip.c $(SRCROOT)/httpd/sessions.c $(SRCROOT)/timer.c | $(BUILDDIR)
+	$(CC) $(CFLAGS) -DPROMETHEUS test_metrics_http.c $(SRCROOT)/metrics_tcp.c $(SRCROOT)/httpd/httpd.c $(SRCROOT)/httpd/html_out.c $(SRCROOT)/uip/uip.c $(SRCROOT)/httpd/sessions.c $(SRCROOT)/timer.c -o $@ $(LDFLAGS)
 TESTS += $(BUILDDIR)/test_prometheus_status_json
 $(BUILDDIR)/test_prometheus_status_json: test_prometheus_status_json.c test_page_json.c $(TABLE_ENV) hw_mock.h | $(BUILDDIR)
 	$(CC) $(CFLAGS) -DPROMETHEUS test_prometheus_status_json.c $(filter %.c,$(TABLE_ENV)) -o $@ $(LDFLAGS)
@@ -128,13 +132,13 @@ $(BUILDDIR)/test_prometheus_status_json: test_prometheus_status_json.c test_page
 all: run lldp-conf prometheus-gui prune-defaults snmp-gui
 
 # The RTL836x web pages; the test carries its own 16-bit register file.
-$(BUILDDIR)/test_page_json_836x: CFLAGS += -DMACHINE_NAME=TPLINK_TL_SG108PE_V5 -ffunction-sections -fdata-sections
-$(BUILDDIR)/test_page_json_836x: test_page_json_836x.c support.c env_tables.c $(SRCROOT)/cmd_editor.c \
+$(BUILDDIR)/test_page_json_836x: CFLAGS += $(TPLINK) -DRTLP_TEST_BOARD -ffunction-sections -fdata-sections
+$(BUILDDIR)/test_page_json_836x: test_page_json_836x.c support.c env_tables.c $(SRCROOT)/cmd_editor.c $(SRCROOT)/machine.c \
                                  $(SRCROOT)/httpd/page_impl.c $(SRCROOT)/httpd/page_stp.c $(SRCROOT)/httpd/html_out.c \
                                  $(SRCROOT)/rtl836x_mib.c $(SRCROOT)/rtl836x_port.c $(SRCROOT)/vlan.c \
                                  $(SRCROOT)/rtl836x_phy.c $(SRCROOT)/rtl836x_rate.c $(SRCROOT)/snmp_hw.c \
                                  $(SRCROOT)/rtl836x_igmp.c $(SRCROOT)/rtl837x_igmp.c \
-                                 $(SRCROOT)/machine/TPLINK_TL_SG108PE_V5_init.c | $(BUILDDIR)
+                                 $(SRCROOT)/machine/pcb/2060500741.c | $(BUILDDIR)
 	$(CC) $(CFLAGS) $(GC_CFLAGS) $^ -o $@ $(LDFLAGS) $(GC_LDFLAGS)
 
 $(BUILDDIR):
@@ -163,22 +167,22 @@ $(BUILDDIR)/test_rtl8370n_console: test_rtl8370n_console.c rtl8370n_hw.h $(SRCRO
 	$(CC) $(CFLAGS) -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast $< -o $@ $(LDFLAGS)
 
 # The RTL836x register primitives on a model of the RTL8370N register controller.
-$(BUILDDIR)/test_rtl836x_regs: CFLAGS += -DMACHINE_NAME=TPLINK_TL_SG108PE_V5
+$(BUILDDIR)/test_rtl836x_regs: CFLAGS += $(TPLINK)
 $(BUILDDIR)/test_rtl836x_regs: test_rtl836x_regs.c $(SRCROOT)/rtl836x_regs.c | $(BUILDDIR)
 	$(CC) $(CFLAGS) $< -o $@ $(LDFLAGS)
 
 # RTL836x NIC frame conversion; the register controller and the DMA engine are modelled.
-$(BUILDDIR)/test_rtl836x_nic: CFLAGS += -DMACHINE_NAME=TPLINK_TL_SG108PE_V5
+$(BUILDDIR)/test_rtl836x_nic: CFLAGS += $(TPLINK)
 $(BUILDDIR)/test_rtl836x_nic: test_rtl836x_nic.c $(SRCROOT)/rtl836x_nic.c | $(BUILDDIR)
 	$(CC) $(CFLAGS) $< -o $@ $(LDFLAGS)
 
 # Port commands and their native Clause 22 PHY implementation.
-$(BUILDDIR)/test_rtl836x_phy: CFLAGS += -DMACHINE_NAME=TPLINK_TL_SG108PE_V5 \
+$(BUILDDIR)/test_rtl836x_phy: CFLAGS += $(TPLINK) \
     -Wno-parentheses -Wno-incompatible-pointer-types -Wno-int-to-pointer-cast -Wno-pointer-to-int-cast \
     -ffunction-sections -fdata-sections
 $(BUILDDIR)/test_rtl836x_phy: test_rtl836x_phy.c $(SRCROOT)/cmd_parser.c $(SRCROOT)/rtl836x_phy.c \
-    $(SRCROOT)/rtl837x_cabletest.c $(SRCROOT)/timer.c \
-    $(SRCROOT)/machine/TPLINK_TL_SG108PE_V5_init.c | $(BUILDDIR)
+    $(SRCROOT)/rtl837x_cabletest.c $(SRCROOT)/timer.c $(SRCROOT)/machine.c \
+    $(SRCROOT)/machine/pcb/2060500741.c | $(BUILDDIR)
 	$(CC) $(CFLAGS) $(GC_CFLAGS) $^ -o $@ $(LDFLAGS) $(GC_LDFLAGS)
 
 # Exercise the production RX ring reader; only the hardware DMA edge is mocked.
@@ -200,41 +204,44 @@ $(BUILDDIR)/test_lacp: test_lacp.c $(SRCROOT)/rtl837x_lacp.c $(SRCROOT)/timer.c 
 # The same engine in its RTL836x build, over the real RTL836x port layer and the real RMA trap; only the
 # register controller (a register file), the NIC's TX edge and the console are modelled.
 TESTS += $(BUILDDIR)/test_lacp_836x
-$(BUILDDIR)/test_lacp_836x: CFLAGS += -DMACHINE_NAME=TPLINK_TL_SG108PE_V5
-$(BUILDDIR)/test_lacp_836x: test_lacp_836x.c $(SRCROOT)/rtl837x_lacp.c $(SRCROOT)/rtl836x_port.c $(SRCROOT)/rtl837x_trap.c $(SRCROOT)/timer.c | $(BUILDDIR)
+$(BUILDDIR)/test_lacp_836x: CFLAGS += $(TPLINK)
+$(BUILDDIR)/test_lacp_836x: test_lacp_836x.c $(SRCROOT)/machine.c $(SRCROOT)/rtl837x_lacp.c $(SRCROOT)/rtl836x_port.c $(SRCROOT)/rtl837x_trap.c $(SRCROOT)/timer.c | $(BUILDDIR)
 	$(CC) $(CFLAGS) $(GC_CFLAGS) $^ -o $@ $(LDFLAGS) $(GC_LDFLAGS)
 
 TESTS += $(BUILDDIR)/test_stp_836x $(BUILDDIR)/test_l2_flush_836x
-$(BUILDDIR)/test_stp_836x $(BUILDDIR)/test_l2_flush_836x: CFLAGS += -DMACHINE_NAME=TPLINK_TL_SG108PE_V5
+$(BUILDDIR)/test_stp_836x $(BUILDDIR)/test_l2_flush_836x: CFLAGS += $(TPLINK)
 $(BUILDDIR)/test_stp_836x: CFLAGS += -fpack-struct=1
-$(BUILDDIR)/test_stp_836x: test_stp_836x.c $(SRCROOT)/rtl837x_stp.c $(SRCROOT)/rtl836x_port.c $(SRCROOT)/rtl837x_trap.c $(SRCROOT)/timer.c | $(BUILDDIR)
+$(BUILDDIR)/test_stp_836x: test_stp_836x.c $(SRCROOT)/machine.c $(SRCROOT)/rtl837x_stp.c $(SRCROOT)/rtl836x_port.c $(SRCROOT)/rtl837x_trap.c $(SRCROOT)/timer.c | $(BUILDDIR)
 	$(CC) $(CFLAGS) $(GC_CFLAGS) $^ -o $@ $(LDFLAGS) $(GC_LDFLAGS)
 $(BUILDDIR)/test_l2_flush_836x: test_l2_flush_836x.c $(SRCROOT)/rtl836x_port.c | $(BUILDDIR)
 	$(CC) $(CFLAGS) $(GC_CFLAGS) $^ -o $@ $(LDFLAGS) $(GC_LDFLAGS)
 
 TESTS += $(BUILDDIR)/test_boot_defaults0 $(BUILDDIR)/test_boot_defaults1
 $(BUILDDIR)/test_boot_defaults%: test_boot_defaults.c $(SRCROOT)/rtl8370_init.c $(SRCROOT)/rtl836x_phy.c $(SRCROOT)/rtl836x_port.c stub/phy_patch.h | $(BUILDDIR)
-	$(CC) $(CFLAGS) $(GC_CFLAGS) -DMACHINE_NAME=TPLINK_TL_SG108PE_V5 -DMACHINE_DEFAULT_EEE=$* $(filter %.c,$^) -o $@ $(LDFLAGS) $(GC_LDFLAGS)
+	$(CC) $(CFLAGS) $(GC_CFLAGS) $(TPLINK) -DMACHINE_DEFAULT_EEE=$* $(filter %.c,$^) -o $@ $(LDFLAGS) $(GC_LDFLAGS)
 
-$(BUILDDIR)/test_lldp: test_lldp.c $(SRCROOT)/rtl837x_lldp.c $(SRCROOT)/rtl837x_lldp_tx_strings.c $(SRCROOT)/httpd/html_out.c $(SRCROOT)/timer.c fw_memset.h | $(BUILDDIR)
-	$(CC) $(CFLAGS) -include fw_memset.h test_lldp.c $(SRCROOT)/rtl837x_lldp.c $(SRCROOT)/rtl837x_lldp_tx_strings.c $(SRCROOT)/httpd/html_out.c $(SRCROOT)/timer.c -o $@ $(LDFLAGS)
+$(BUILDDIR)/test_lldp: test_lldp.c $(SRCROOT)/machine.c $(SRCROOT)/rtl837x_lldp.c $(SRCROOT)/rtl837x_lldp_tx_strings.c $(SRCROOT)/httpd/html_out.c $(SRCROOT)/timer.c fw_memset.h | $(BUILDDIR)
+	$(CC) $(CFLAGS) -include fw_memset.h test_lldp.c $(SRCROOT)/machine.c $(SRCROOT)/rtl837x_lldp.c $(SRCROOT)/rtl837x_lldp_tx_strings.c $(SRCROOT)/httpd/html_out.c $(SRCROOT)/timer.c -o $@ $(LDFLAGS)
 
 # The RTL836x receive path: the fork's validated parser in front of the
 # software snooping table, whose update is stubbed
 TESTS += $(BUILDDIR)/test_igmp_836x
-$(BUILDDIR)/test_igmp_836x: CFLAGS += -DMACHINE_NAME=TPLINK_TL_SG108PE_V5
+$(BUILDDIR)/test_igmp_836x: CFLAGS += $(TPLINK)
 $(BUILDDIR)/test_igmp_836x: test_igmp_836x.c $(SRCROOT)/rtl837x_igmp.c $(SRCROOT)/rtl837x_igmp.h $(SRCROOT)/rtl836x_igmp.h | $(BUILDDIR)
 	$(CC) $(CFLAGS) $(GC_CFLAGS) $(filter %.c,$^) -o $@ $(LDFLAGS) $(GC_LDFLAGS)
 
 $(BUILDDIR)/test_igmp: test_igmp.c $(SRCROOT)/rtl837x_igmp.c $(SRCROOT)/rtl837x_igmp.h | $(BUILDDIR)
 	$(CC) $(CFLAGS) $(filter %.c,$^) -o $@ $(LDFLAGS)
 
+$(BUILDDIR)/test_uip_split: test_uip_split.c $(SRCROOT)/uip/uip-split.c | $(BUILDDIR)
+	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
+
 # httpd/httpd.c, httpd/html_out.c and uip/uip.c are compiled UNMODIFIED from the firmware tree;
 # this test carries the environment below them itself.
 $(BUILDDIR)/test_httpd_tx: test_httpd_tx.c $(SRCROOT)/httpd/httpd.c $(SRCROOT)/httpd/html_out.c $(SRCROOT)/uip/uip.c $(SRCROOT)/timer.c | $(BUILDDIR)
 	$(CC) $(CFLAGS) $(filter %.c,$^) -o $@ $(LDFLAGS)
 # the login sessions httpd.c calls into
-$(BUILDDIR)/test_httpd_tx: $(SRCROOT)/sessions.c
+$(BUILDDIR)/test_httpd_tx: $(SRCROOT)/httpd/sessions.c
 
 # CPU VLAN initialization with full and reduced user-port ranges.
 $(BUILDDIR)/test_cpu_vlan_restricted: CFLAGS += -DMACHINE_MAX_PORT=7
@@ -248,11 +255,11 @@ $(BUILDDIR)/fileadder: $(SRCROOT)/tools/fileadder.c | $(BUILDDIR)
 test_mirror:
 	CC="$(CC)" python3 test_mirror.py
 
-$(BUILDDIR)/test_lldp_tx: test_lldp_tx.c $(SRCROOT)/rtl837x_lldp.c $(SRCROOT)/rtl837x_lldp_tx_strings.c $(SRCROOT)/httpd/html_out.c $(SRCROOT)/timer.c | $(BUILDDIR)
+$(BUILDDIR)/test_lldp_tx: test_lldp_tx.c $(SRCROOT)/machine.c $(SRCROOT)/rtl837x_lldp.c $(SRCROOT)/rtl837x_lldp_tx_strings.c $(SRCROOT)/httpd/html_out.c $(SRCROOT)/timer.c | $(BUILDDIR)
 	$(CC) $(CFLAGS) $(GC_CFLAGS) $^ -o $@ $(LDFLAGS) $(GC_LDFLAGS)
 
 # The same frames with UniFi built in: on, the switch describes itself as one
-$(BUILDDIR)/test_lldp_tx_unifi: test_lldp_tx.c $(SRCROOT)/rtl837x_lldp.c $(SRCROOT)/rtl837x_lldp_tx_strings.c $(SRCROOT)/httpd/html_out.c $(SRCROOT)/timer.c $(SRCROOT)/unifi.h | $(BUILDDIR)
+$(BUILDDIR)/test_lldp_tx_unifi: test_lldp_tx.c $(SRCROOT)/machine.c $(SRCROOT)/rtl837x_lldp.c $(SRCROOT)/rtl837x_lldp_tx_strings.c $(SRCROOT)/httpd/html_out.c $(SRCROOT)/timer.c $(SRCROOT)/unifi.h | $(BUILDDIR)
 	$(CC) $(CFLAGS) $(GC_CFLAGS) -DUNIFI $(filter %.c,$^) -o $@ $(LDFLAGS) $(GC_LDFLAGS)
 
 run: $(TESTS) $(BUILDDIR)/fileadder snmp snmp-horaco-profile snmp-status snmp-cli snmp-replay config-replay prometheus-replay test_mirror l2-delete l2-load
@@ -290,13 +297,14 @@ l2-load:
 
 clean:
 	rm -rf $(BUILDDIR)
+	$(MAKE) -C stp clean
 
 .PHONY: all run lldp-conf prometheus-gui prune-defaults clean test_mirror l2-delete l2-load
 
 
 # SNMP host benches compile the same firmware sources; listener is opt-in here.
 SNMPFLAGS = $(CFLAGS) -DSNMP
-SNMPENV = $(SRCROOT)/snmp.c $(SRCROOT)/snmp_control.c $(SRCROOT)/uip/uip.c $(SRCROOT)/httpd/httpd.c $(SRCROOT)/httpd/html_out.c $(SRCROOT)/sessions.c $(SRCROOT)/timer.c
+SNMPENV = $(SRCROOT)/machine.c $(SRCROOT)/snmp.c $(SRCROOT)/snmp_control.c $(SRCROOT)/uip/uip.c $(SRCROOT)/httpd/httpd.c $(SRCROOT)/httpd/html_out.c $(SRCROOT)/httpd/sessions.c $(SRCROOT)/timer.c
 # Eight-port mock (logical ports 0..7); the *_nine benches keep the default 0..8.
 $(BUILDDIR)/test_snmp $(BUILDDIR)/test_snmp_transport $(BUILDDIR)/test_snmp_cli: CFLAGS += -DMACHINE_MAX_PORT=7
 # Six user ports (logical 3..8), as on an RTL8372 board.
@@ -304,14 +312,14 @@ $(BUILDDIR)/test_snmp_hw_six: CFLAGS += -DMACHINE_MIN_PORT=3
 $(BUILDDIR)/test_snmp: test_snmp.c test_httpd_tx.c $(SNMPENV) | $(BUILDDIR)
 	$(CC) $(SNMPFLAGS) test_snmp.c $(SNMPENV) -o $@ $(LDFLAGS)
 
-$(BUILDDIR)/test_snmp_hw: test_snmp_hw.c $(SRCROOT)/snmp_hw.c | $(BUILDDIR)
-	$(CC) $(SNMPFLAGS) test_snmp_hw.c -o $@ $(LDFLAGS)
+$(BUILDDIR)/test_snmp_hw: test_snmp_hw.c $(SRCROOT)/snmp_hw.c $(SRCROOT)/machine.c | $(BUILDDIR)
+	$(CC) $(SNMPFLAGS) test_snmp_hw.c $(SRCROOT)/machine.c -o $@ $(LDFLAGS)
 
 $(BUILDDIR)/test_snmp_nine: test_snmp.c test_httpd_tx.c $(SNMPENV) | $(BUILDDIR)
 	$(CC) $(SNMPFLAGS) -DSNMP_TEST_NINE test_snmp.c $(SNMPENV) -o $@ $(LDFLAGS)
 
-$(BUILDDIR)/test_snmp_hw_six: test_snmp_hw.c $(SRCROOT)/snmp_hw.c | $(BUILDDIR)
-	$(CC) $(SNMPFLAGS) test_snmp_hw.c -o $@ $(LDFLAGS)
+$(BUILDDIR)/test_snmp_hw_six: test_snmp_hw.c $(SRCROOT)/snmp_hw.c $(SRCROOT)/machine.c | $(BUILDDIR)
+	$(CC) $(SNMPFLAGS) test_snmp_hw.c $(SRCROOT)/machine.c -o $@ $(LDFLAGS)
 
 .PHONY: snmp snmp-unit
 snmp-unit: $(BUILDDIR)/test_snmp $(BUILDDIR)/test_snmp_nine $(BUILDDIR)/test_snmp_hw $(BUILDDIR)/test_snmp_hw_six
@@ -339,8 +347,8 @@ snmp: snmp-unit $(BUILDDIR)/test_snmp_transport $(BUILDDIR)/test_snmp_transport_
 	$(BUILDDIR)/test_snmp_transport_nine
 
 # Real HORACO profile compatibility; all hardware access is mocked.
-$(BUILDDIR)/test_snmp_horaco_profile: test_snmp_horaco_profile.c test_snmp.c test_httpd_tx.c $(SNMPENV) $(SRCROOT)/machine/MOKERLINK_ZX_SWTGW218AS.c | $(BUILDDIR)
-	$(CC) $(SNMPFLAGS) -DMACHINE_MOKERLINK_ZX_SWTGW218AS -DMACHINE_NAME=MOKERLINK_ZX_SWTGW218AS test_snmp_horaco_profile.c $(SNMPENV) $(SRCROOT)/machine/MOKERLINK_ZX_SWTGW218AS.c -o $@ $(LDFLAGS)
+$(BUILDDIR)/test_snmp_horaco_profile: test_snmp_horaco_profile.c test_snmp.c test_httpd_tx.c $(SNMPENV) $(SRCROOT)/machine/pcb/PCB_SWTG118AS_V2_0_16029.c | $(BUILDDIR)
+	$(CC) $(SNMPFLAGS) -DMACHINE_CHIPSET=RTL8373 '-DFRIENDLY_NAME="MOKERLINK ZX-SWTGW218AS"' test_snmp_horaco_profile.c $(SNMPENV) $(SRCROOT)/machine/pcb/PCB_SWTG118AS_V2_0_16029.c -o $@ $(LDFLAGS)
 .PHONY: snmp-horaco-profile
 snmp-horaco-profile: $(BUILDDIR)/test_snmp_horaco_profile
 	$(BUILDDIR)/test_snmp_horaco_profile

@@ -3,7 +3,11 @@
 Following is documentation for switches marked as `KP-9000-6XH-X2` or
 `KP-9000-6XHML-X2`.
 
-Using SPI clamp in-board is the only method for initial installation.
+Managed units (`KP-9000-6XHML-X2`, Mokerlink 2G040210GSM) can be installed from
+the stock web interface, see
+[installation through the Web interface](../../README.md#4-installation-through-the-web-interface-software-way).
+Unmanaged units need the SPI clamp, see
+[flashing the ROM directly](../../README.md#5-flashing-the-rom-directly-hardware-way-but-also-only-way-to-rescue).
 
 ### Label specifications
 
@@ -20,16 +24,14 @@ the PCB silkscreen, not by the label on the case. The `6XH` / `6XHML`
 distinction appears to be a stock firmware, SKU or label difference, not a
 reliable indicator of PCB wiring. The PCB revision defines the hardware layout.
 
-| PCB silkscreen | Known labels / devices | Recommended machine target | Equivalent target | Legacy target |
-| --- | --- | --- | --- | --- |
-| `2M-PCB43-V1.1` | Mokerlink 2G040210GSM web-managed 4+2 switch | `MOKERLINK_2G040210GSM` | `KEEPLINK_KP_9000_6XH_V1_1` | `KEEPLINK_KP_9000_6XHML_X2` |
-| `2M-PCB43-V1.2` | `KP-9000-6XHML-X2` | `KEEPLINK_KP_9000_6XHML_V1_2` | `KEEPLINK_KP_9000_6XH_V1_2` | `KEEPLINK_KP_9000_6XHML_X2` |
-| `2M-PCB43-V2.1` | `KP-9000-6XH-X2`, `KP-9000-6XHML-X2` | `KEEPLINK_KP_9000_6XH_X2_V2_1` or `KEEPLINK_KP_9000_6XHML_V2_1` | same V2.1 layout | `KEEPLINK_KP_9000_6XH_X2` |
+| PCB silkscreen | Known labels / devices | Recommended machine target | Equivalent target |
+| --- | --- | --- | --- |
+| `2M-PCB43-V1.1` | Mokerlink 2G040210GSM web-managed 4+2 switch | `MOKERLINK_2G040210GSM` | `KEEPLINK_KP_9000_6XH_X2_V1_1` |
+| `2M-PCB43-V1.2` | `KP-9000-6XHML-X2` | `KEEPLINK_KP_9000_6XHML_X2_V1_2` | `KEEPLINK_KP_9000_6XH_X2_V1_2` |
+| `2M-PCB43-V2.1` | `KP-9000-6XH-X2`, `KP-9000-6XHML-X2` | `KEEPLINK_KP_9000_6XH_X2_V2_1` or `KEEPLINK_KP_9000_6XHML_X2_V2_1` | same V2.1 layout |
 
 The V1.1 and V1.2 boards currently use the same V1.x GPIO, SFP, port and LED
 layout. The V2.1 board uses a different V2.1 layout with custom LED muxing.
-Legacy targets are preserved for compatibility with already-tested devices, but
-new builds should prefer the explicit PCB-revision targets.
 
 ### What works
 
@@ -37,6 +39,11 @@ new builds should prefer the explicit PCB-revision targets.
 - SFP port with 10G modules 
 - LEDs
 - untested due to missing Hardware: SFP+ ports equipped with 1G or 2.5G SFPs.
+
+Tested on a managed `KP-9000-6XHML-X2` with the 2M-PCB43-V2.1 board (December
+2026): installation from the stock web interface (firmware V100.9.5) using the
+installer image, and the uplink port negotiating 2.5G with autonegotiation
+enabled after the install.
 
 ### Hardware overview: 2M-PCB43-V2.1
 
@@ -83,7 +90,9 @@ Bottom:
 
 ## Reset Button
 
-There's an unpopulated Reset button on the front left side of the PCB.
+The V1.1 and V1.2 boards have the Reset button fitted.
+
+The V2.1 board has an unpopulated Reset button on the front left side of the PCB.
 It can easily be soldered, you'll need an 4.5mmx4.5mm 90° button switch with a 3-pin footprint.
 I got mine here: https://de.aliexpress.com/item/1005007295346702.html
 The front case has already the hole in the metal case, you just have to punch a hole through the foil.

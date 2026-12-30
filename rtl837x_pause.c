@@ -25,7 +25,7 @@ extern __xdata uint8_t sfr_data[4];
  */
 void port_pause_set(__xdata uint8_t port, __xdata bool on) __banked
 {
-	if (machine.is_sfp[port]) {
+	if (port_to_sds_usage(port) == SDS_SFP) {
 		print_string("Flow control can't be set for SFP port "); print_phys_port(port); write_char('\n');
 		return;
 	}
@@ -50,7 +50,7 @@ uint8_t port_pause_state(uint8_t port) __banked
 {
 	uint8_t s = 0;
 
-	if (!machine.is_sfp[port]) {
+	if (port_to_sds_usage(port) != SDS_SFP) {
 		phy_read(port, PHY_MMD_AN, PHY_ANEG_ADV);
 		s = (SFR_DATA_U16 >> 10) & 0x03;
 		phy_read(port, PHY_MMD_AN, PHY_ANEG_LP_ABILITY);

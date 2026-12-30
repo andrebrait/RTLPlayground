@@ -22,10 +22,6 @@ void parse_eee(void);
 void parse_poe(void);
 void parse_lag(void);
 void parse_lag_hash(void);
-const struct machine machine = {
-    .phys_to_log_port = {0, 1, 2, 3, 4, 5, 6, 7, 0xff},
-    .log_to_phys_port = {1, 2, 3, 4, 5, 6, 7, 8, 0}
-};
 volatile uint32_t ticks;
 bool lldp_enabled;
 uint16_t lldp_logical_port_status;

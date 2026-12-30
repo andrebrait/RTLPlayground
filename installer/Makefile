@@ -12,11 +12,9 @@ ASM ?= sdas8051
 AFLAGS= -plosgff
 
 # MACHINE selects the board, as for the firmware; unset keeps the RTL837x default
-ifdef MACHINE
-CC_FLAGS += -DMACHINE_NAME=$(MACHINE)
-endif
 # TP-Link's stock loader expects its own header magic and trailing marker
 ifeq ($(MACHINE),TPLINK_TL_SG108PE_V5)
+CC_FLAGS += -DMACHINE_CHIPSET=RTL8370
 UPDATEBUILDER_FLAGS = -m 50451085 -r 332256ff
 BOARD_STRING = TP-Link TL-SG108PE V5
 endif

@@ -34,8 +34,7 @@ uint8_t uip_buf[UIP_CONF_BUFFER_ALLOC_SIZE];
 uint16_t uip_len;
 struct uip_eth_addr uip_ethaddr = { .addr = {0x02,0x11,0x22,0x33,0x44,0x55} };
 const struct machine machine = {
-	.phys_to_log_port = {0, 1, 2, 3, 4, 5, 6, 7, 0xff},
-	.log_to_phys_port = {1, 2, 3, 4, 5, 6, 7, 8, 0}
+	.log_to_phys_port = {1, 2, 3, 4, 5, 6, 7, 8, NOP}
 };
 struct machine_runtime machine_detected;
 uint8_t lacpEnabled;

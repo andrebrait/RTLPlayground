@@ -31,7 +31,8 @@ harness = r'''
 #define N_WORDS 15
 uint8_t cmd_buffer[CMD_BUF_SIZE], cmd_words_len, cmd_words_b[N_WORDS], err_status;
 uint8_t atoi_results_u8, hexvalue[4];
-const struct machine machine = { .isRTL8373 = 1, .phys_to_log_port = {0,1,2,3,4,5,6,7,8} };
+const struct machine machine = { .isRTL8373 = 1, .log_to_phys_port = {1,2,3,4,5,6,7,8,9} };
+#include "machine.c"
 void print_string(const char *p) { (void)p; }
 void print_byte(uint8_t v) { (void)v; }
 void print_reg(uint16_t v) { (void)v; }

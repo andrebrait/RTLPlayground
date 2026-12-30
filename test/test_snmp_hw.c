@@ -19,7 +19,7 @@
  * No production test hooks or reset-on-request paths are introduced. */
 #include "../snmp_hw.c"
 const struct machine machine = {
-    .is_sfp = {[8] = 1}}; /* logical 8 is the SFP cage; speed/link keep using LINKS_89 */
+    .sds_settings[1].usage = SDS_SFP}; /* logical 8 is the SFP cage; speed/link keep using LINKS_89 */
 /* Bounded request: selector write, optional busy pre-check and 32 polls, plus slack. */
 #define MAX_REQUEST_COMMANDS 40
 static uint32_t link_register = 0x00080000, speed_register = 5u << 12;
@@ -78,7 +78,7 @@ void snmp_hw_command(uint16_t reg, uint8_t command)
 	if (command == SFR_EXEC_READ_SMI) {
 		uint8_t phy = SFR_SMI_PHY;
 		assert(SFR_SMI_REG_U16 == 0xa610 && SFR_SMI_DEV == ((31 << 3) | 2));
-		assert(phy < 9 && !machine.is_sfp[phy]);
+		assert(phy < 9 && port_to_sds_usage(phy) != SDS_SFP);
 		smi_reads++;
 		last_smi_phy = phy;
 		/* Host SFR aliases are independent variables; keep every view coherent. */
@@ -364,7 +364,7 @@ static void test_admin(void)
 			/* SFP is up regardless of the PHY register or link: no SMI at all. */
 			a610[port] = cases[n].reg;
 			assert(snmp_hw_admin(port, &state));
-			if (machine.is_sfp[port])
+			if (port_to_sds_usage(port) == SDS_SFP)
 				assert(state == 1 && smi_reads == before);
 			else
 				assert(state == cases[n].state && smi_reads == before + 1 &&

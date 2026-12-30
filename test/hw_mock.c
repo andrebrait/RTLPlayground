@@ -229,6 +229,10 @@ static void table_exec(uint32_t ctrl)
 	l2_sort();
 	int n = hw_l2_count();
 	struct hw_l2 *e = 0;
+	if (clear && !write) {
+		l2_out(0, idx);
+		return;
+	}
 	for (int i = 0; i < n; i++)
 		if (l2[i].idx >= idx) { e = &l2[i]; break; }
 	if (!e && n)
@@ -308,6 +312,7 @@ static uint32_t sfr_word(void)
 static void sfr_load(uint32_t v)
 {
 	SFR_DATA_24 = v >> 24; SFR_DATA_16 = v >> 16; SFR_DATA_8 = v >> 8; SFR_DATA_0 = v;
+	SFR_DATA_U16 = v;
 }
 
 void reg_read(uint16_t addr)

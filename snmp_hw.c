@@ -245,7 +245,7 @@ bool snmp_hw_admin(uint8_t port, __xdata uint8_t *__xdata state) __banked
 {
 	if (!user_port(port))
 		return false;
-	if (machine.is_sfp[port]) {
+	if (port_to_sds_usage(port) == SDS_SFP) {
 		*state = 1;
 		return true;
 	}

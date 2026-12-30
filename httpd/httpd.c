@@ -33,6 +33,7 @@ __xdata uint16_t session_timeout = SESSION_TIMEOUT_DEFAULT;
 #pragma codeseg BANK1
 #pragma constseg BANK1
 
+extern __xdata uint32_t second_counter;
 extern volatile __xdata uint8_t sfr_data[4];
 extern __xdata uint8_t cmd_capture;	/* owned by rtlplayground.c, see write_char_no_syslog() */
 extern __code const uint8_t * __code const hex;
@@ -151,7 +152,7 @@ bool is_word(__xdata uint8_t *xdata_str_p, __code const uint8_t * __xdata code_s
 		c = *code_str_p++;
 
 		if (c == NUL) {
-			if (u != NUL && u != ' ' && u != '\t' && u != ':' && u != '?' && u != '=' && u != '\n' && u != '\r')
+			if (u != NUL && u != ' ' && u != '\t' && u != ':' && u != ';' && u != '?' && u != '=' && u != '\n' && u != '\r')
 				return false;
 			return true;
 		}
@@ -204,7 +205,8 @@ bool is_url_word_x(__xdata uint8_t *uri_str_p, __xdata uint8_t *src_str_p)
 				u = (u << 4) | (u >> 4);
 
 				uint8_t p = *uri_str_p++;
-				u |= p - '0' < 10 ? (p - '0') : (p - 'A' + 10);
+				// | 0x20 folds 'A'-'F' onto 'a'-'f'; both cases are valid
+				u |= p - '0' < 10 ? (p - '0') : ((p | 0x20) - 'a' + 10);
 
 				// force `jbc`-instruction.
 				if (again) {
@@ -218,28 +220,6 @@ bool is_url_word_x(__xdata uint8_t *uri_str_p, __xdata uint8_t *src_str_p)
 		}
 
 		if (s != u) {
-			return false;
-		}
-	}
-}
-
-
-bool is_word_x(__xdata uint8_t * lhs_str_p, __xdata uint8_t * rhs_str_p)
-{
-	uint8_t u, c;
-
-	while (1) {
-		u = *lhs_str_p++;
-		c = *rhs_str_p++;
-
-		if (c == NUL) {
-			/* ';' separates cookies in a Cookie header, so it ends a value too. */
-			if (u != NUL && u != ' ' && u != '\t' && u != ':' && u != '?' && u != '=' && u != '\n' && u != '\r' && u != ';')
-				return false;
-			return true;
-		}
-
-		if (c != u) {
 			return false;
 		}
 	}
@@ -328,11 +308,13 @@ __xdata uint8_t *scan_header(__xdata uint8_t * __xdata p)
 			 * cookies in any order. Match "session" not "session=" -
 			 * is_word() requires a separator after the match and '=' is
 			 * one, so this also rejects a longer key like "sessionx". */
+			uint8_t name_start = 1;
 			while (*v && *v != '\r' && *v != '\n') {
-				if (is_word(v, "session")) {
+				if (name_start && is_word(v, "session")) {
 					session = v + 8;	/* past "session=" */
 					break;
 				}
+				name_start = *v == ' ' || *v == ';';
 				v++;
 			}
 		}
@@ -354,7 +336,7 @@ __xdata uint8_t *scan_header(__xdata uint8_t * __xdata p)
 		boundary[i + 4] = 0;
 	}
 
-	read_reg_timer(&now);
+	now = second_counter;
 
 	if (session)
 		session_check();
@@ -472,12 +454,16 @@ uint8_t stream_upload(void)
 		// Have we reached the end of the part?
 		if (!boundary[bindex]) {
 			s->tstate = TSTATE_NONE;
+			if (uptr + write_len > (uint32_t)FIRMWARE_UPLOAD_START * 2)
+				goto past_area;
 			dbg_string("len 2: "); dbg_short(write_len); dbg_char(' ');
-			flash_region.addr = uptr;
-			flash_region.len = write_len;
-			flash_write_bytes(flash_buf);
-			uptr += write_len;
-			write_len = 0;
+			if (write_len) {
+				flash_region.addr = uptr;
+				flash_region.len = write_len;
+				flash_write_bytes(flash_buf);
+				uptr += write_len;
+				write_len = 0;
+			}
 			if (verify_crc) {
 				dbg_string("CRC16: "); dbg_short(crc_final); dbg_char('\n');
 				// Both bodies are 33 bytes; Content-Length lets the
@@ -531,6 +517,7 @@ uint8_t stream_upload(void)
 				 * keeps writing, and on a flash exactly this size the address
 				 * wraps onto the running image at zero. */
 				if (uptr >= (uint32_t)FIRMWARE_UPLOAD_START * 2) {
+past_area:
 					print_string("Upload runs past the image area! Aborting.\n");
 					slen = strtox(outbuf, "HTTP/1.1 400 Bad Request\r\nContent-Length: 30\r\n"
 						"Content-Type: text/plain\r\n\r\n"
@@ -664,7 +651,7 @@ static void run_login_body(__xdata uint8_t *body)
 {
 	if (strstart(body, "pwd=") && is_url_word_x(body + 4, passwd)) {
 		dbg_string("Password accepted!\n");
-		read_reg_timer(&now);
+		now = second_counter;
 		slen = strtox(outbuf, "HTTP/1.1 302 Found\r\nConnection: close\r\nLocation: index.html\r\n" \
 				      "Set-Cookie: session=");
 		session_new();
@@ -780,7 +767,8 @@ void handle_post(uint16_t body_off)
 		// Find end of request path
 		while (*p && !is_separator(*p))
 			p++;
-		*p++ = NUL;
+		if (*p)
+			*p++ = NUL;
 
 		// Find end of request header
 		boundary[0] =NUL;

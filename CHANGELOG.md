@@ -317,11 +317,21 @@
   - Reject extra arguments to `igmp on`, `igmp off` and `igmp show` before
     changing state or accessing the ASIC.
 
+- 10G RJ45 ports (RTL8261BE)
+  - On the Hasivo S600WP-4GT-2XGT-SE the ports linked but received nothing. They now receive at 1G,
+    2.5G, 5G and 10G.
+  - New machine field `rtl8261_sds_inv` for the RTL8261BE SerDes lane polarity (MMD30 0xc1,
+    `PHY_MMD30_SDS_GLOBAL_CFG`, flags `RTL8261_HSO_INV` and `RTL8261_HSI_INV`), set per board.
+    The ZX310S boards keep `RTL8261_HSI_INV` (0xc1 = 0x0167), the S600W(P)-4GT-2XGT-SE needs
+    `RTL8261_HSO_INV` (0x01a7) like its stock firmware.
+  - Hasivo S600W(P)-4GT-2XGT-SE: front ports 5 and 6 were swapped in the web interface and CLI.
+
 - Time
   - `rtl8372_init()` sets SDS 0 to SGMII as the stock firmware does. The masks were 0, so on RTL8372
     boards without 10G ports both SerDes stayed off, and with SDS 0 off `RTL837X_REG_SEC_COUNTER`
     does not hold a written value: NTP never retried after a failed first attempt at boot and
     froze the clock after a sync.
+  - Uptime stayed 0 with an empty SFP slot on SDS 0: SDS 0 now stays in SGMII instead of off.
 
 - Web UI
   - Keep an L2 entry visible when the switch rejects its deletion.
@@ -399,6 +409,10 @@
     storm-control collisions without changing existing rules or leaking reservations.
   - Place the shared meter allocator in BANK2 to avoid overflowing BANK3 when
     packaging firmware with the CI compiler.
+
+- 10G RJ45 ports (RTL8261BE)
+  - `port <n> auto` now advertises 5G and 10G on these ports, it left a 10G partner at 2.5G. The
+    forced 5G and 10G settings advertise their speed instead of 2.5G.
 
 ## Breaking changes
 

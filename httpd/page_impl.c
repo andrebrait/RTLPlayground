@@ -7,6 +7,7 @@
 #include "rtl837x_port.h"
 #include "rtl837x_flash.h"
 #include "rtl837x_pins.h"
+#include "rtl837x_serdes.h"
 #include "uip.h"
 #include "html_data.h"
 #include <stdint.h>
@@ -47,12 +48,13 @@ extern __xdata uint8_t outbuf[TCP_OUTBUF_SIZE];
 extern __xdata uint16_t slen;
 extern __xdata uint16_t management_vlan;
 extern __xdata uint16_t session_timeout;
-extern __xdata uint32_t uptime_secs;
 extern __xdata struct dhcp_state dhcp_state;
 extern __xdata uint16_t cont_len;
 extern __xdata uint32_t cont_addr;
 extern __code const uint8_t * __code const hex;
 extern __xdata uip_ipaddr_t uip_hostaddr, uip_draddr, uip_netmask;
+
+extern __xdata uint32_t second_counter;
 
 extern __xdata uint8_t sfr_data[4];
 extern __xdata uint8_t sfp_pins_last;
@@ -134,20 +136,6 @@ static void temp_to_html(void)
 	char_to_html('C');
 #endif
 }
-
-uint16_t stat_content(void)
-{
-	dbg_string("stat_content called\n");
-	return 0;
-}
-
-
-uint16_t port_status(void)
-{
-	dbg_string("port_status called\n");
-	return 0;
-}
-
 
 /* Converts sfr_data[] into raw hex string.
    Suppress leading zeros.
@@ -300,10 +288,10 @@ void send_basic_info(void)
 	str_code_to_html("\",\"build_date\":\"");
 	str_code_to_html(BUILD_DATE);
 	str_code_to_html("\",\"uptime\":\"0x");
-	byte_to_html(uptime_secs >> 24);
-	byte_to_html(uptime_secs >> 16);
-	byte_to_html(uptime_secs >> 8);
-	byte_to_html(uptime_secs);
+	byte_to_html(second_counter >> 24);
+	byte_to_html(second_counter >> 16);
+	byte_to_html(second_counter >> 8);
+	byte_to_html(second_counter);
 	str_code_to_html("\",\"hw_ver\":\"");
 	str_code_to_html(machine.machine_name);
 	str_code_to_html("\",\"pcb_ver\":\"");
@@ -313,10 +301,13 @@ void send_basic_info(void)
 	str_code_to_html("\",\"flash_size\":\"");
 	str_code_to_html(get_flash_size_str());
 
-	if (machine.n_sfp) {
+	/* TODO: Now mimics the old situation, need to replace with other solution. */
+	bool sds0_is_sfp = is_slot_sfp(0);
+	bool sds1_is_sfp = is_slot_sfp(1);
+	if (sds0_is_sfp || sds1_is_sfp) {
 		str_code_to_html("\",\"sfp_slot_0\":\"");
-		send_sfp_info(0);
-		if (machine.n_sfp == 2) {
+		send_sfp_info(!sds0_is_sfp);
+		if (sds0_is_sfp && sds1_is_sfp) {
 			str_code_to_html("\",\"sfp_slot_1\":\"");
 			send_sfp_info(1);
 		}
@@ -392,14 +383,13 @@ void send_vlan(uint16_t vlan)
  */
 bool send_counters(uint8_t phys_port)
 {
-	uint8_t phys_port_idx = phys_port - 1;
-	if (phys_port_idx > (MACHINE_MAX_PORT - MACHINE_MIN_PORT))
+	uint8_t log_port = phys_to_log_port(phys_port);
+	if (IS_PHYS_PORT_INVALID(log_port))
 		goto err;
-	uint8_t log_port = machine.phys_to_log_port[phys_port_idx];
 
-	dbg_string("send_counters called: "); dbg_byte(phys_port_idx); dbg_char('\n');
+	dbg_string("send_counters called: "); dbg_byte(log_port); dbg_char('\n');
 	slen = strtox(outbuf, HTTP_RESPONSE_JSON);
-	dbg_string("sending counters\n"); dbg_byte(phys_port_idx);
+	dbg_string("sending counters\n"); dbg_byte(log_port);
 
 	char_to_html('[');
 	for (uint8_t counter = 0; counter < 0x37; counter++) {
@@ -452,7 +442,7 @@ void send_l2(uint16_t idx)
 		uint8_t port = 0;
 		uint8_t lag;
 		reg_read_m(RTL837x_TBL_DATA_0);
-		REG_WRITE(RTL837x_TBL_DATA_0, sfr_data[0], sfr_data[1] & 0xfc, sfr_data[2] | (TBL_LUTREAD_NEXT_L2UC << 6), sfr_data[3]);
+		REG_WRITE(RTL837x_TBL_DATA_0, sfr_data[0], sfr_data[1] & 0xf8, sfr_data[2] | (TBL_LUTREAD_NEXT_L2UC << 6), sfr_data[3]);
 
 		REG_WRITE(RTL837X_TBL_CTRL, entry >> 8, entry, TBL_L2_UNICAST, TBL_EXECUTE);
 		do {
@@ -593,7 +583,7 @@ bool send_counters(uint8_t phys_port)
 {
 	if (!phys_port || phys_port > MACHINE_MAX_PORT - MACHINE_MIN_PORT + 1)
 		return true;
-	uint8_t port = machine.phys_to_log_port[phys_port - 1];
+	uint8_t port = phys_to_log_port(phys_port);
 	__xdata uint8_t value[8];
 	slen = strtox(outbuf, HTTP_RESPONSE_JSON);
 	char_to_html('[');
@@ -985,13 +975,10 @@ void send_defaults(void)
 		itoa_html(machine.log_to_phys_port[i]);
 		str_code_to_html(",\"lldp\":");
 		bool_to_json((MACHINE_DEFAULT_LLDP_PORTS >> i) & 1);
-		if (!machine.is_sfp[i]) {
+		if (port_to_sds_usage(i) != SDS_SFP) {
 			str_code_to_html(",\"en\":true");
-			// Mixed-speed boards use different EEE speed defaults at boot and in the CLI.
-			if (!machine.n_10g) {
-				str_code_to_html(",\"eee\":");
-				bool_to_json(MACHINE_DEFAULT_EEE);
-			}
+			str_code_to_html(",\"eee\":");
+			bool_to_json(MACHINE_DEFAULT_EEE);
 		}
 		char_to_html('}');
 		if (i < MACHINE_MAX_PORT)
@@ -1056,8 +1043,8 @@ void send_ports(void)
 		}
 		char_to_html('"');
 
-		if (machine.is_sfp[i]) {
-			uint8_t sfp = machine.is_sfp[i] - 1;
+		if (port_to_sds_usage(i) == SDS_SFP) {
+			uint8_t sfp = port_to_sds(i);
 			str_code_to_html(",\"isSFP\":true,\"enabled\":");
 			if (!(sfp_pins_last & (0x1 << (sfp << 2)))) {
 				bool_to_json(1);
@@ -1097,7 +1084,7 @@ void send_ports(void)
 				str_code_to_html("\",\"sfp_serial\":\"");
 				str_x_to_html(sfp_module_serial[sfp]);
 				str_code_to_html("\",\"sfp_los\":");
-				if (machine.sfp_port[sfp].pin_los == GPIO_NA) {
+				if (machine.sds_settings[sfp].sds_settings_t.sfp.pin_los == GPIO_NA) {
 					str_code_to_html("null");
 				} else {
 					bool_to_json(sfp_pins_last & (0x2 << (sfp << 2)));
@@ -1105,6 +1092,30 @@ void send_ports(void)
 			} else {
 				bool_to_json(0);
 			}
+		} else if (port_to_sds_usage(i) == SDS_FIXED_LINK) {
+			str_code_to_html(",\"isSFP\":false,\"enabled\":true,\"adv\":[");
+			uint8_t sds = port_to_sds(i);
+			switch (machine.sds_settings[sds].sds_settings_t.fl.mode) {
+				case SDS_10G_QXGMII:
+				case SDS_10G_USXGMII:
+				case SDS_10GBASER:
+					json_add_array_string_item("\"10G\"");
+					break;
+				case SDS_2G5_SGMII:
+				case SDS_2500BASEX:
+					json_add_array_string_item("\"2.5G\"");
+					break;
+				case SDS_SGMII:
+				case SDS_1000BASEX:
+					json_add_array_string_item("\"1G\"");
+					break;
+				case SDS_100FX:
+					json_add_array_string_item("\"100M-FD\"");
+					break;
+				default:
+					break;
+			}
+			char_to_html(']');
 		} else {
 			str_code_to_html(",\"isSFP\":false,\"enabled\":");
 			uint16_t w;
@@ -1153,7 +1164,7 @@ void send_ports(void)
 		str_code_to_html(",\"eee\":");
 		itoa16_html(port_eee_state(i));
 #else
-		if (!machine.is_sfp[i]) {
+		if (port_to_sds_usage(i) != SDS_SFP) {
 			str_code_to_html(",\"eee\":");
 			itoa16_html(port_eee_state(i, eee_ablty));
 		}
@@ -1256,18 +1267,20 @@ void send_config(void)
 	__xdata uint32_t pos = CONFIG_START;
 	__xdata uint16_t valid_len = 0;
 	__xdata uint16_t len_left = CONFIG_LEN;
+	__xdata uint16_t chunk;
 	__xdata uint8_t flash_buf[256];
 	
 	slen = strtox(outbuf, HTTP_RESPONSE_TXT);
 	
 	// Scan through config to find the end of valid data (null terminator)
 	do {
+		chunk = (len_left > 256) ? 256 : len_left;
 		flash_region.addr = pos;
-		flash_region.len = (len_left > 256) ? 256 : len_left;
+		flash_region.len = chunk;
 		flash_read_bulk(flash_buf);
 		
 		// Look for null terminator in this chunk
-		for (uint16_t i = 0; i < flash_region.len; i++) {
+		for (uint16_t i = 0; i < chunk; i++) {
 			if (flash_buf[i] == 0) {
 				// Found end of valid data
 				valid_len += i;
@@ -1275,9 +1288,9 @@ void send_config(void)
 			}
 		}
 		
-		valid_len += flash_region.len;
-		len_left -= flash_region.len;
-		pos += flash_region.len;
+		valid_len += chunk;
+		len_left -= chunk;
+		pos += chunk;
 	} while (len_left > 0);
 	
 found_end:

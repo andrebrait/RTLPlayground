@@ -1,4 +1,4 @@
-/* Actual machine/MOKERLINK_ZX_SWTGW218AS.c profile; hardware edge stays mocked. */
+/* Actual machine/pcb/PCB_SWTG118AS_V2_0_16029.c profile; hardware edge stays mocked. */
 #define SNMP_HORACO_CONTROL_CLOCK
 #define SNMP_REAL_MACHINE
 #define SNMP_TRANSPORT_TEST
@@ -12,9 +12,9 @@ void udp_callbacks(void)
 int main(void)
 {
 	assert(machine.isRTL8373 && MACHINE_MIN_PORT == 0 && MACHINE_MAX_PORT == 8);
-	assert(machine.mac_flash_offset == 0x1fc000 && machine.n_sfp == 1);
-	assert(machine.sfp_port[0].pin_detect == GPIO30_ACL_BIT3_EN);
-	assert(machine.sfp_port[0].pin_los == GPIO37 && machine.reset_pin == GPIO54_ACL_BIT2_EN);
+	assert(machine.mac_flash_offset == 0x1fc000 && !is_slot_sfp(0) && is_slot_sfp(1));
+	assert(machine.sds_settings[1].sds_settings_t.sfp.pin_detect == GPIO30_ACL_BIT3_EN);
+	assert(machine.sds_settings[1].sds_settings_t.sfp.pin_los == GPIO37 && machine.reset_pin == GPIO54_ACL_BIT2_EN);
 	uip_init();
 	uip_ipaddr(uip_hostaddr, 192, 0, 2, 1);
 	snmp_init();
@@ -26,7 +26,7 @@ int main(void)
 	      "real HORACO ifNumber is nine, excluding CPU");
 	for (uint8_t index = 1; index <= 9; index++) {
 		assert(machine.log_to_phys_port[index - 1] == index &&
-		       machine.phys_to_log_port[index - 1] == index - 1);
+		       phys_to_log_port(index) == index - 1);
 		query_oid(31, 6, index);
 		make_request(0xa0, 1);
 		decode_response(snmp_process(req, req_len, source));

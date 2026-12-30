@@ -278,7 +278,7 @@ static void ua_parse(void)
 	ua_seen = ua_stp = ua_stpver = ua_jumbo = ua_vover = 0;
 	ua_prio = 0xffff;
 	for (ua_k = MACHINE_MIN_PORT; ua_k <= MACHINE_MAX_PORT; ua_k++)
-		if (machine.log_to_phys_port[ua_k] && machine.log_to_phys_port[ua_k] < UA_NP)
+		if (machine.log_to_phys_port[ua_k] < UA_NP)
 			ua_asic[machine.log_to_phys_port[ua_k]] = ua_k + 1;
 	for (u_b = u_ms; u_b < u_me; u_b = ua_le + 2) {
 		for (ua_le = u_b; ua_le < u_me; ua_le++) {
@@ -428,7 +428,7 @@ static uint8_t ua_copper(__xdata uint8_t p)
 {
 	if (p >= UA_NP || !ua_asic[p])
 		return 0;
-	if (machine.is_sfp[ua_asic[p] - 1])
+	if (port_to_sds_usage(ua_asic[p] - 1) == SDS_SFP)
 		return 0;
 	return 1;
 }
@@ -1123,7 +1123,7 @@ static void ua_set(void)
 	if (save_cmd && unifi.adopted) {
 		unifi.cfgver[0] = 0;
 		unifi.unsaved = 1;
-		unifi.next = uptime_secs;
+		unifi.next = second_counter;
 	}
 }
 
