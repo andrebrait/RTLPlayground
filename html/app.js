@@ -2910,8 +2910,11 @@ Poller.prototype.tick = function(gen) {
     });
 };
 
+// In port order, without the entries of unused ports, which the switch numbers 255
 function byPort(a) {
-    return a.sort(function(x, y) {
+    return a.filter(function(p) {
+        return p.port !== 255
+    }).sort(function(x, y) {
         return x.port - y.port
     })
 }
@@ -3302,14 +3305,15 @@ var SFPRATES = [
     ["100m", "100M"]
 ];
 
-// Map adv strings to dropdown values for forced speed detection
-var SPEED_MAP = {
-    "2.5G": "2g5",
-    "1G": "1g",
-    "100M-FD": "100m full",
-    "100M-HD": "100m half",
-    "10M-FD": "10m full",
-    "10M-HD": "10m half"
+var ADVSEL = {
+    63: "auto",
+    31: "auto",
+    32: "2g5",
+    16: "1g",
+    8: "100m full",
+    4: "100m half",
+    2: "10m full",
+    1: "10m half"
 };
 
 function speedLabel(s) {
@@ -3648,7 +3652,8 @@ function portsStatus() {
     });
     portsSync();
 }
-// What Apply sends for one port: its whole state as shown, so the port ends up as displayed
+// What Apply sends for one port, so it ends up as displayed. Flow control and EEE only when changed:
+// "eee on" would widen an EEE speed limit set on the console, and both can restart the link.
 function portCmds(r, s, o) {
     var p = r.p,
         n = p.port,
@@ -3670,8 +3675,8 @@ function portCmds(r, s, o) {
     }
     if (s.mtu) c.push("mtu " + n + " " + s.mtu);
     if (!p.isSFP) {
-        c.push("port " + n + " fc " + (s.fc ? "on" : "off"));
-        c.push("eee " + (s.eee ? "on" : "off") + " " + n)
+        if (s.fc !== o.fc) c.push("port " + n + " fc " + (s.fc ? "on" : "off"));
+        if (s.eee !== o.eee) c.push("eee " + (s.eee ? "on" : "off") + " " + n)
     }
     // PoE only when it changed: the controller restarts detection on the port
     if (s.poe != null && s.poe !== o.poe) c.push("poe port " + n + " " + (s.poe ? "on" : "off"));

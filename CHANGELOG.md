@@ -36,7 +36,7 @@
     The UI hides unsupported 2.5G controls; custom advertisements are
     displayed without silently replacing them. Saved duplex changes retain the
     speed command they modify.
-    EEE and flow control use the shared Ports page and `/status.json` fields:
+    EEE and flow control use the shared Ports page and `/ports.json` fields:
     EEE sets native PHY advertisement and MAC capability for 100M/1G, and
     `port <port> fc on|off` sets symmetric pause, both reporting negotiated state;
     the link partner's EEE abilities remain unavailable. EEE is on by default for
@@ -242,8 +242,8 @@
   same time.
 
 - Devices
-  - The TL-SG108PE V5 board definition is named after its PCB marking: `machine/pcb/2060500741.c`
-    and `2060500741_init.c`, which `MACHINE=TPLINK_TL_SG108PE_V5` links to, documented in
+  - The TL-SG108PE V5 board definition is named after its PCB marking: `machine/pcb/2060500741.c`,
+    which `MACHINE=TPLINK_TL_SG108PE_V5` selects, documented in
     `doc/devices/2060500741.md`. The web UI and `/information.json` report the PCB as `2060500741`
     instead of `unknown`. `tools/check_device_docs.py` accepts RTL8370 as `MACHINE_CHIPSET`.
 - Web UI
@@ -271,7 +271,7 @@
     auto-negotiation is on. `/lldp.json` has them as `mau` and `aneg`, and
     `lldp show` prints `mau <type>`, followed by `auto` when it is on.
 - HTTP
-  - `/status.json` carries the flow control (`fc`) and EEE (`eee`) state of every port; `/eee.json` is gone.
+  - `/ports.json` carries the flow control (`fc`) and EEE (`eee`) state of every port; `/eee.json` is gone.
   - The chip port of each front-panel port moved from `logPort` in every `/status.json` entry to one
     `logPort` array in `/information.json`.
 

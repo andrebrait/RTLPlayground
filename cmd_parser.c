@@ -54,7 +54,6 @@
 
 extern __code const struct machine machine;
 extern __xdata bool stp_enabled;
-extern __code const uint8_t log_to_phys_port[9];
 extern __xdata bool lldp_enabled;
 
 extern __xdata uint32_t second_counter;

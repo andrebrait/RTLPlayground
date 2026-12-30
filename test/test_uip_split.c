@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "rtl837x_common.h"
+#include "machine.h"
 #include "uip.h"
 #include "uip_arp.h"
 #include "uip-split.h"
@@ -65,6 +66,10 @@ void tcpip_output(void)
 	memcpy(f[nframes].macs, MACS, sizeof(macs));
 	memcpy(f[nframes].data, DATA, f[nframes].dlen);
 	nframes++;
+#if SOC_FAMILY == RTL836X
+	for (int i = uip_len; i < 60; i++)	/* nic_tx_packet() */
+		uip_buf[RTL_FRAME_DESC_SIZE + i] = 0;
+#endif
 	if (mgmt_vlan) {
 		for (int i = 0; i < RTL_FRAME_DESC_SIZE - 4 + 12; i++)
 			uip_buf[i] = uip_buf[i + 4];
@@ -120,9 +125,26 @@ int main(void)
 	uip_split_output();
 	CHECK(nframes == 2 && f[0].dlen == 730 && f[1].dlen == 730 && joined(1460), "a full segment of 1460 B is split too");
 
+	{
+		uint16_t n;
+
+		for (n = 1; n < 64; n++) {
+			build(UIP_PROTO_TCP, 5, n, 1);
+			uip_split_output();
+			if (!joined(n))
+				break;
+		}
+		CHECK(n == 64, "short data arrive whole, padding included");
+	}
+#if SOC_FAMILY == RTL836X
+	build(UIP_PROTO_TCP, 5, 11, 1);
+	uip_split_output();
+	CHECK(nframes == 2 && f[0].len == 60, "the least that is split needs no padding");
+#else
 	build(UIP_PROTO_TCP, 5, 2, 1);
 	uip_split_output();
 	CHECK(nframes == 2 && f[0].dlen == 1 && f[1].dlen == 1 && joined(2), "two bytes are the least that is split");
+#endif
 
 	build(UIP_PROTO_TCP, 5, 1, 1);
 	uip_split_output();

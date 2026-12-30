@@ -62,7 +62,8 @@ TESTS = $(BUILDDIR)/test_cmd_editor \
         $(BUILDDIR)/test_page_json_836x \
         $(BUILDDIR)/test_rtl836x_phy \
         $(BUILDDIR)/test_igmp \
-        $(BUILDDIR)/test_uip_split
+        $(BUILDDIR)/test_uip_split $(BUILDDIR)/test_uip_split_836x \
+        $(BUILDDIR)/test_rtl837x_phy
 
 TESTS += $(BUILDDIR)/test_trap_836x $(BUILDDIR)/test_trap_837x
 $(BUILDDIR)/test_trap_836x: CFLAGS += $(TPLINK)
@@ -233,7 +234,12 @@ $(BUILDDIR)/test_igmp_836x: test_igmp_836x.c $(SRCROOT)/rtl837x_igmp.c $(SRCROOT
 $(BUILDDIR)/test_igmp: test_igmp.c $(SRCROOT)/rtl837x_igmp.c $(SRCROOT)/rtl837x_igmp.h | $(BUILDDIR)
 	$(CC) $(CFLAGS) $(filter %.c,$^) -o $@ $(LDFLAGS)
 
-$(BUILDDIR)/test_uip_split: test_uip_split.c $(SRCROOT)/uip/uip-split.c | $(BUILDDIR)
+# rtl837x_phy.c is compiled UNMODIFIED; its board bring-up code is left to the linker to drop.
+$(BUILDDIR)/test_rtl837x_phy: test_rtl837x_phy.c $(SRCROOT)/rtl837x_phy.c $(SRCROOT)/rtl837x_pause.c $(SRCROOT)/machine.c | $(BUILDDIR)
+	$(CC) $(CFLAGS) $(GC_CFLAGS) $^ -o $@ $(LDFLAGS) $(GC_LDFLAGS)
+
+$(BUILDDIR)/test_uip_split_836x: CFLAGS += $(TPLINK)
+$(BUILDDIR)/test_uip_split $(BUILDDIR)/test_uip_split_836x: test_uip_split.c $(SRCROOT)/uip/uip-split.c | $(BUILDDIR)
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
 
 # httpd/httpd.c, httpd/html_out.c and uip/uip.c are compiled UNMODIFIED from the firmware tree;

@@ -1157,7 +1157,7 @@ void send_ports(void)
 		__xdata uint16_t mtu = port_mtu_get(i);
 		byte_to_html(mtu >> 8);
 		byte_to_html(mtu & 0xff);
-		// Pause and EEE flags: the FC_* and EEE_* bits of rtl837x_pause.h and page_impl.h
+		// Pause and EEE flags: the PAUSE_* and EEE_* bits of rtl837x_pause.h and page_impl.h
 		str_code_to_html("\",\"fc\":");
 		itoa_html(port_pause_state(i));
 #if SOC_FAMILY == RTL836X

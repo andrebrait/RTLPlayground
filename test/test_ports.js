@@ -63,3 +63,32 @@ const clearCommands = context.portCmds({p: {port: 1, enabled: true, isSFP: false
 saved = context.mergeConf(['port 1 name uplink', 'port 2 name spare'], plain(clearCommands));
 assert.deepEqual(plain(saved).filter(line => /^port [12] name/.test(line)), ['port 2 name spare']);
 console.log('Clearing a port name removes its saved override without affecting another port');
+// What the switch reports becomes the state of the controls, and Apply sends only what changed
+vm.runInContext(source.slice(source.indexOf('var ADVBIT = '), source.indexOf('function portRows(')), context);
+vm.runInContext(source.slice(source.indexOf('var ADVSEL = '), source.indexOf('function speedLabel(')), context);
+vm.runInContext(source.slice(source.indexOf('var FC_ADV = '), source.indexOf('function readCtl(')), context);
+vm.runInContext(source.slice(source.indexOf('function offBadge('), source.indexOf('function eeeState(')), context);
+vm.runInContext(source.slice(source.indexOf('function byPort('), source.indexOf('function pollStatus(')), context);
+context.S.mtu = [];
+context.t = key => key;
+context.stBadge = text => text;
+const copper = {port: 1, enabled: true, isSFP: false, fc: 1, eee: 1};
+for (const [adv, spd] of [[['1G'], '1g'], [['2.5G'], '2g5'], [['100M-FD'], '100m full'], [['10M-HD'], '10m half'],
+  [['10M-HD', '10M-FD', '100M-HD', '100M-FD', '1G', '2.5G'], 'auto'], [['1G', '100M-FD'], 'auto']])
+  assert.equal(context.portCfg({...copper, adv}).spd, spd);
+context.S.info.mib_family = 'rtl836x';
+assert.equal(context.portCfg({...copper, adv: ['1G', '100M-FD']}).spd, 'custom');
+context.S.info.mib_family = 'rtl837x';
+assert.equal(context.portCfg({...copper, adv: ['1G']}).fc, true);
+assert.equal(context.portCfg({...copper, fc: 0, adv: ['1G']}).fc, false);
+const shown = {en: true, name: '', spd: 'auto', mtu: '', fc: false, eee: true, poe: null};
+const send = (p, changes) => plain(context.portCmds({p}, {...shown, ...changes}, shown));
+assert.deepEqual(send(copper, {fc: true}), ['port 1 fc on']);
+assert.deepEqual(send(copper, {name: 'nas'}), ['port 1 name nas']);
+assert.deepEqual(send(copper, {eee: false}), ['eee off 1']);
+assert.deepEqual(send({...copper, isSFP: true}, {fc: true, eee: false}), []);
+assert.equal(context.fcState({...copper, fc: 1 | 1 << 4}), 'TX');
+assert.equal(context.fcState({...copper, fc: 1 | 2 << 4}), 'RX');
+assert.equal(context.fcState({...copper, fc: 0}), 'c_offc');
+assert.deepEqual(plain(context.byPort([{port: 255}, {port: 2}, {port: 1}, {port: 255}])).map(p => p.port), [1, 2]);
+console.log('Port state, Apply commands and unused ports passed');

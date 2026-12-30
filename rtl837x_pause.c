@@ -12,6 +12,7 @@
 #include "rtl837x_pause.h"
 #include "phy.h"
 #include "machine.h"
+#include "cmd_parser.h"
 
 #pragma codeseg BANK3
 #pragma constseg BANK3
@@ -27,6 +28,7 @@ void port_pause_set(__xdata uint8_t port, __xdata bool on) __banked
 {
 	if (port_to_sds_usage(port) == SDS_SFP) {
 		print_string("Flow control can't be set for SFP port "); print_phys_port(port); write_char('\n');
+		err_status = ERR_INVALID_ARGUMENT;	/* not saved with the commands that took effect */
 		return;
 	}
 	print_string("Flow control "); print_string(on ? "on" : "off");

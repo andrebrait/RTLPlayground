@@ -840,7 +840,7 @@ Network 11.1.50), not by `lldp_table`: a device sits behind the port whose
 The controller keys every per-port setting on `port_table[].port_idx`, and
 `system_cfg` uses the same index in `switch.port.N.*` and
 `switch.vlan.K.port.N.mode`. Firmware ports already have two numberings:
-`struct machine` holds `log_to_phys_port[9]` and `phys_to_log_port[9]`
+`struct machine` holds `log_to_phys_port[9]` and `phys_to_log_port()` reverses it
 (`machine.h`). UniFi needs a third, defined per machine together with the
 impersonated model:
 

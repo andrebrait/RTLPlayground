@@ -36,6 +36,7 @@
 #include <stdint.h>
 
 #include "../rtl837x_common.h"
+#include "../machine.h"
 #include "uip-split.h"
 #include "uip.h"
 #include "uip_arp.h"
@@ -48,13 +49,22 @@
 #define ETH ((__xdata struct uip_eth_hdr *)&uip_buf[RTL_FRAME_DESC_SIZE])
 #define DATA (&uip_buf[UIP_LLH_LEN + UIP_TCPIP_HLEN])
 
+/* The least data that is split. The RTL836x NIC driver pads a frame to 60 bytes
+ * in uip_buf, where the second half waits: there the first half, 54 bytes of
+ * headers and half of the data, must not need padding. */
+#if SOC_FAMILY == RTL836X
+#define SPLIT_MIN 11
+#else
+#define SPLIT_MIN 2
+#endif
+
 /*-----------------------------------------------------------------------------*/
 void
 uip_split_output(void) __banked
 {
   u16_t len1, len2;
 
-  if(BUF->proto != UIP_PROTO_TCP || uip_len < UIP_TCPIP_HLEN + 2 ||
+  if(BUF->proto != UIP_PROTO_TCP || uip_len < UIP_TCPIP_HLEN + SPLIT_MIN ||
      BUF->tcpoffset != ((UIP_TCPH_LEN / 4) << 4)) {
     uip_arp_out();
     tcpip_output();
