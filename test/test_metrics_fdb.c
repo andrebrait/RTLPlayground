@@ -16,7 +16,7 @@
 #include "ntp.h"
 #include "rtl836x_regs.h"
 
-const struct machine machine = { .machine_name = "TEST", .log_to_phys_port = {1, 2, 3, 4, 5, 6, 7, 8, 9} };
+const struct machine machine = { .machine_name = "TEST", .log_to_phys_port = {1, 2, 3, 4, 5, 6, 7, 8, NOP} };	/* NOP prints as 255, the longest port */
 
 /* What metrics.c links against besides the MAC table */
 uint8_t sfp_pins_last = 0xff, sfp_options[2], sfp_buf[16];
@@ -233,6 +233,18 @@ int main(void)
 	fill_table();
 #endif
 
+	/* the longest lines, starting at every distance from the end of the buffer */
+	before = 0;
+	for (int shorter = 0; shorter < 24; shorter++) {
+		table_reset();
+		for (int i = 0; i < 100; i++)
+			put(i, i < shorter ? 0 : 8, i < shorter ? 1 : 4094, false);
+		get("/fdb", MSS_FULL);
+		before += body_is_table(finish(MSS_FULL));
+	}
+	CHECK(before == 24, "fdb_line_max: the longest line never passes the end of the buffer");
+	fill_table();
+
 	get("/fdb", 200);
 	for (int i = 0; i < 40; i++)
 		run_periodic(1);		/* the client takes its time */
@@ -272,14 +284,14 @@ int main(void)
 
 #if SOC_FAMILY == RTL837X
 	learned[0] = 0x1040;
-	learned[8] = 7;
+	learned[7] = 7;
 #endif
 	get("/metrics", MSS_FULL);
 	body = finish(MSS_FULL);
 #if SOC_FAMILY == RTL837X
 	CHECK(strstr(body, "# TYPE rtlplayground_fdb_learned_entries gauge\n"
 		     "rtlplayground_fdb_learned_entries{device=\"lan1\"} 4160\n")
-	      && strstr(body, "rtlplayground_fdb_learned_entries{device=\"lan9\"} 7\n"), "fdb_gauge: the learned entries of each port");
+	      && strstr(body, "rtlplayground_fdb_learned_entries{device=\"lan8\"} 7\n"), "fdb_gauge: the learned entries of each port");
 #else
 	CHECK(!strstr(body, "fdb_learned"), "fdb_gauge: no gauge where the chip has no known counter");
 #endif
