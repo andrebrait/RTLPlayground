@@ -598,7 +598,7 @@ bool send_counters(uint8_t phys_port)
 }
 
 /* SDK rtl8367c_getAsicL2LookupTb: status splits address bits 11 and 12. */
-static __xdata uint16_t lut_words[6], lut_entry;
+__xdata uint16_t lut_words[6], lut_entry;
 
 /* shortcut: 256 polls; use a timed wait if real LUT operations exceed this bound. */
 static bool lut_idle(void)
@@ -613,7 +613,7 @@ static bool lut_idle(void)
 }
 
 /* -1 unavailable, 0 absent, 1 unicast entry. */
-static int8_t lut_read(__xdata uint16_t idx, __xdata uint8_t command)
+int8_t lut_read(__xdata uint16_t idx, __xdata uint8_t command) __banked
 {
 	__xdata uint8_t i;
 	if (idx >= RTL836X_LUT_SIZE)

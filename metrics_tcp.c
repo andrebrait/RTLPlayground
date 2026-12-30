@@ -31,9 +31,9 @@ static __xdata uint8_t m_sending;
 /* The connection that owns that state. Events from another one, such as a
  * late RST for a connection in TIME_WAIT, leave it alone. */
 static __xdata struct uip_conn *__xdata m_conn;
-/* The request asked for the MIB families: m_request() sets it, so no
- * comparison has to be held across the call to metrics_start() */
-static __xdata bool m_mib;
+/* What the request asked for: m_request() sets it, so no comparison has to be
+ * held across the call to metrics_start() */
+static __xdata uint8_t m_what;
 /* Bytes of metrics_buf already acknowledged, and in flight */
 static __xdata uint16_t m_off, m_sent;
 
@@ -46,26 +46,39 @@ static void m_send(void)
 	uip_send(metrics_buf + m_off, m_sent);
 }
 
-/* Is the request "GET /metrics", with or without a query, followed by a space?
- * Sets m_mib when the query has a "mib=1" parameter. Reads uip_appdata
- * itself, keeps its counters in XDATA and returns a byte, not a bool built
- * from && and ||: each of those costs internal RAM. */
+/* Does the request start with s? Leaves its length in m_i. */
 static __xdata uint16_t m_i, m_p;
 static __xdata uint8_t m_j;
 
+static uint8_t m_starts(__code const char *s)
+{
+	__xdata const uint8_t *p = uip_appdata;
+
+	for (m_i = 0; s[m_i]; m_i++) {
+		if (m_i >= uip_len)
+			return 0;
+		if (p[m_i] != s[m_i])
+			return 0;
+	}
+	return 1;
+}
+
+/* Is the request "GET /fdb " or "GET /metrics", the latter with or without a
+ * query, followed by a space? Sets m_what; a "mib=1" parameter in the query
+ * adds the MIB families. Reads uip_appdata itself, keeps its counters in XDATA
+ * and returns a byte, not a bool built from && and ||: each of those costs
+ * internal RAM. */
 static uint8_t m_request(void)
 {
-	static __code const char get[] = "GET /metrics";
 	static __code const char mib[] = "mib=1";
 	__xdata const uint8_t *p = uip_appdata;
 
-	m_mib = false;
-	for (m_i = 0; get[m_i]; m_i++) {
-		if (m_i >= uip_len)
-			return 0;
-		if (p[m_i] != get[m_i])
-			return 0;
-	}
+	m_what = METRICS_FDB;
+	if (m_starts("GET /fdb "))
+		return 1;
+	m_what = METRICS_PLAIN;
+	if (!m_starts("GET /metrics"))
+		return 0;
 	if (m_i < uip_len && p[m_i] == '?') {
 		do {
 			m_p = ++m_i;	/* past '?' or '&' */
@@ -74,7 +87,7 @@ static uint8_t m_request(void)
 			while (m_i < uip_len && p[m_i] != '&' && p[m_i] != ' ')
 				m_i++;
 			if (!mib[m_j] && m_i - m_p == sizeof(mib) - 1)
-				m_mib = true;
+				m_what = METRICS_MIB;
 		} while (m_i < uip_len && p[m_i] == '&');
 	}
 	if (m_i >= uip_len)
@@ -123,7 +136,7 @@ void metrics_appcall(void) __banked
 	}
 	if (!m_sending && uip_newdata()) {
 		if (m_request() && prometheus_enabled) {
-			metrics_start(m_mib);
+			metrics_start(m_what);
 		} else {
 			metrics_len = 0;
 			metrics_put_str("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");

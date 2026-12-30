@@ -34,6 +34,7 @@ char hostname[24] = "sw-test";
 struct uip_eth_addr uip_ethaddr = {{0x1c, 0x2a, 0xa3, 0x00, 0x00, 0x01}};
 struct ntp_state ntp_state;
 uint8_t sfr_data[4];
+volatile uint8_t SFR_DATA_24, SFR_DATA_16, SFR_DATA_8, SFR_DATA_0;
 uint8_t sfp_pins_last, sfp_options[2], sfp_buf[16];
 char sfp_module_vendor[2][17], sfp_module_model[2][17], sfp_module_serial[2][17];
 static uint8_t a2[256];
@@ -66,6 +67,7 @@ void reg_read_m(uint16_t reg)
 	uint32_t v = reg == RTL837X_TM_RESULT ? 0x1700 : 0;
 	sfr_data[0] = v >> 24; sfr_data[1] = v >> 16; sfr_data[2] = v >> 8; sfr_data[3] = v;
 }
+void reg_write(uint16_t reg) { (void)reg; }
 uint32_t second_counter = 1000;
 
 static void fixture(void)
@@ -94,7 +96,7 @@ static const char *render(bool mib, void (*between_fills)(void))
 	static const char header[] = "HTTP/1.1 200 OK\r\nConnection: close\r\n"
 		"Content-Type: text/plain; version=0.0.4; charset=utf-8\r\n\r\n";
 	size_t hdr = sizeof(header) - 1;
-	metrics_start(mib);
+	metrics_start(mib ? METRICS_MIB : METRICS_PLAIN);
 	assert(metrics_len <= METRICS_BUF_SIZE && metrics_len >= hdr);
 	assert(!memcmp(metrics_buf, header, hdr));
 	scrape_len = 0;

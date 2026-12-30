@@ -39,6 +39,11 @@ static void put_char(char c)
 	metrics_buf[metrics_len++] = c;
 }
 
+/* metrics_fdb.c: not banked, so declared here and not in metrics.h, as its
+ * use of this file's writers is there */
+void metrics_fdb_start(void);
+void metrics_fdb_fill(void);
+
 void metrics_put_str(__code const char *s)
 {
 	while (*s)
@@ -75,7 +80,7 @@ static void put_u64(__xdata const struct snmp_counter *__xdata v)
 }
 
 /* Unsigned 32-bit value v / 10^decimals. */
-static void put_u32(__xdata uint32_t v, __xdata uint8_t decimals)
+void metrics_put_u32(__xdata uint32_t v, __xdata uint8_t decimals)
 {
 	__xdata struct snmp_counter c;
 	__xdata uint8_t i;
@@ -97,7 +102,7 @@ static void put_fixed(__xdata int32_t v, __xdata uint8_t decimals)
 		put_char('-');
 		u = 0 - u;
 	}
-	put_u32(u, decimals);
+	metrics_put_u32(u, decimals);
 }
 
 /* Label value from RAM, at most max bytes, with \, " and newline escaped. */
@@ -114,7 +119,7 @@ static void put_esc(__xdata const char *s, __xdata uint8_t max)
 	}
 }
 
-static void put_hex(uint8_t b)
+void metrics_put_hex(uint8_t b)
 {
 	put_char("0123456789abcdef"[b >> 4]);
 	put_char("0123456789abcdef"[b & 15]);
@@ -129,7 +134,7 @@ static void put_hex(uint8_t b)
 enum { T_GAUGE, T_COUNTER, T_UNTYPED };
 enum {
 	K_UNAME, K_BOOT, K_TIME, K_CHIP, K_HWTEMP, K_ZONE,
-	K_INFO, K_CARRIER, K_SPEED, K_STAT,
+	K_INFO, K_CARRIER, K_SPEED, K_STAT, K_FDB,
 	K_SFP_INFO, K_SFP_LOS, K_SFP_DOM, K_SFP_EXT
 };
 
@@ -166,6 +171,7 @@ static __code const struct family families[] = {
 	{"node_network_transmit_drop_total", T_COUNTER, K_STAT, {S(8, H)}},
 	{"node_network_transmit_colls_total", T_COUNTER, K_STAT, {S(20, H)}},
 	{"node_network_transmit_carrier_total", T_COUNTER, K_STAT, {S(11, H), S(10, L)}},
+	{"rtlplayground_fdb_learned_entries", T_GAUGE, K_FDB, {0}},
 	{"rtlplayground_sfp_info", T_GAUGE, K_SFP_INFO, {0}},
 	{"rtlplayground_sfp_los", T_GAUGE, K_SFP_LOS, {0}},
 	{"rtlplayground_sfp_voltage_volts", T_GAUGE, K_SFP_DOM, {2, 1, 4}},
@@ -173,7 +179,7 @@ static __code const struct family families[] = {
 	{"rtlplayground_sfp_tx_power_watts", T_GAUGE, K_SFP_DOM, {6, 1, 7}},
 	{"rtlplayground_sfp_rx_power_watts", T_GAUGE, K_SFP_DOM, {8, 1, 7}},
 	{"rtlplayground_sfp_external_calibration", T_GAUGE, K_SFP_EXT, {0}},
-#define MIB_FIRST 28	/* index of the first row below */
+#define MIB_FIRST 29	/* index of the first row below */
 	/* GET /metrics?mib=1 only: the counterpart of the OpenWrt ethtool
 	 * collector. Names are the OpenWrt RTL930x MIB strings where one exists
 	 * (otto_stats_930x_mib_list), else the html/app.js MIB label, passed
@@ -274,7 +280,7 @@ static __code const struct family families[] = {
 };
 #define FAMILIES (sizeof(families) / sizeof(families[0]))
 
-static __xdata uint8_t fam, row, typed, mib;
+static __xdata uint8_t fam, row, typed, content;
 
 static void begin_sample(void)
 {
@@ -489,7 +495,7 @@ static void emit_row(void)
 			for (s = 0; s < 6; s++) {
 				if (s)
 					put_char(':');
-				put_hex(uip_ethaddr.addr[s]);
+				metrics_put_hex(uip_ethaddr.addr[s]);
 			}
 			metrics_put_str("\",broadcast=\"ff:ff:ff:ff:ff:ff\",operstate=\"");
 			metrics_put_str(v ? "up" : k == 2 ? "down" : "lowerlayerdown");
@@ -515,6 +521,12 @@ static void emit_row(void)
 		put_u64(&sum);
 		put_char('\n');
 		return;
+#if SOC_FAMILY == RTL837X	/* no such counter is known on the RTL836x */
+	case K_FDB:
+		reg_read_m(RTL837X_L2_LRN_PORT_CONSTRT_CNT + ((uint16_t)PORT << 2));
+		v = (((uint16_t)sfr_data[2] << 8) | sfr_data[3]) & L2_LRN_PORT_CNT_MASK;
+		break;
+#endif
 	case K_SFP_INFO:
 		s = sfp_slot();
 		if (s == 0xff)
@@ -564,7 +576,11 @@ static void emit_row(void)
 
 void metrics_fill(void) __banked
 {
-	while (fam < (mib ? FAMILIES : MIB_FIRST)) {
+	if (content == METRICS_FDB) {
+		metrics_fdb_fill();
+		return;
+	}
+	while (fam < (content == METRICS_MIB ? FAMILIES : MIB_FIRST)) {
 		if (metrics_len + METRICS_ROW_MAX > METRICS_BUF_SIZE)
 			return;
 		if (!row || machine.log_to_phys_port[PORT] != NOP)
@@ -578,13 +594,16 @@ void metrics_fill(void) __banked
 	metrics_more = false;
 }
 
-void metrics_start(__xdata bool with_mib) __banked
+void metrics_start(__xdata uint8_t what) __banked
 {
+	content = what;
 	metrics_len = 0;
-	metrics_put_str("HTTP/1.1 200 OK\r\nConnection: close\r\n"
-		"Content-Type: text/plain; version=0.0.4; charset=utf-8\r\n\r\n");
+	metrics_put_str("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: text/plain");
+	if (content != METRICS_FDB)
+		metrics_put_str("; version=0.0.4; charset=utf-8");
+	metrics_put_str("\r\n\r\n");
 	fam = row = typed = 0;
-	mib = with_mib;
+	metrics_fdb_start();
 	metrics_more = true;
 	metrics_fill();
 }

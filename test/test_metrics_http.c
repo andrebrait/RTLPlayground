@@ -31,10 +31,10 @@ void metrics_put_str(const char *p)
 		metrics_buf[metrics_len++] = *p++;
 }
 
-void metrics_start(bool with_mib)
+void metrics_start(uint8_t what)
 {
 	starts++;
-	start_mib = with_mib;
+	start_mib = what == METRICS_MIB;
 	fills = 0;
 	static const char ok[] = "HTTP/1.1 200 OK\r\n\r\n";
 	memcpy(metrics_buf, ok, sizeof(ok) - 1);

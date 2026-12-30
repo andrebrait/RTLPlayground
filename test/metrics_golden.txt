@@ -152,6 +152,16 @@ node_network_transmit_carrier_total{device="lan6"} 681
 node_network_transmit_carrier_total{device="lan7"} 791
 node_network_transmit_carrier_total{device="lan8"} 901
 node_network_transmit_carrier_total{device="lan9"} 1011
+# TYPE rtlplayground_fdb_learned_entries gauge
+rtlplayground_fdb_learned_entries{device="lan1"} 0
+rtlplayground_fdb_learned_entries{device="lan2"} 0
+rtlplayground_fdb_learned_entries{device="lan3"} 0
+rtlplayground_fdb_learned_entries{device="lan4"} 0
+rtlplayground_fdb_learned_entries{device="lan5"} 0
+rtlplayground_fdb_learned_entries{device="lan6"} 0
+rtlplayground_fdb_learned_entries{device="lan7"} 0
+rtlplayground_fdb_learned_entries{device="lan8"} 0
+rtlplayground_fdb_learned_entries{device="lan9"} 0
 # TYPE rtlplayground_sfp_info gauge
 rtlplayground_sfp_info{device="lan9",vendor="FS",model="SFP-10GSR-85",serial="S123"} 1
 # TYPE rtlplayground_sfp_los gauge
