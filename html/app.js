@@ -5691,7 +5691,7 @@ function scLoad() {
     return getJSON("/storm.json").then(function(s) {
         var rtl836x = S.info.mib_family === "rtl836x";
         var tb = $("sctable").tBodies[0];
-        byPort(s);
+        s = byPort(s);
         var sig = s.map(function(p) {
             return p.port
         }).join();

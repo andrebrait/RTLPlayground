@@ -253,7 +253,7 @@
   - Saving to flash leaves out `port <n> on|off`, `eee on|off <n>`, `port <n> lldp permit|block`
     and `lldp on|off` when their last line sets what the switch starts with, together with every
     earlier line for that setting, so switching a setting back lets the default apply again. The
-    defaults are build-time values in `machine_defaults.h`, which a machine header may override;
+    defaults are build-time values in `machine_defaults.h`, which a build may override with `-D`;
     the boot code sets them and `/defaults.json` reports them. Flow control, MTU, SFP ports, and
     lines that speed, duplex or qualified `eee` lines depend on are always kept. EEE commands on
     mixed-speed boards are also retained because boot and CLI advertisement defaults differ.

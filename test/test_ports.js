@@ -91,4 +91,5 @@ assert.equal(context.fcState({...copper, fc: 1 | 1 << 4}), 'TX');
 assert.equal(context.fcState({...copper, fc: 1 | 2 << 4}), 'RX');
 assert.equal(context.fcState({...copper, fc: 0}), 'c_offc');
 assert.deepEqual(plain(context.byPort([{port: 255}, {port: 2}, {port: 1}, {port: 255}])).map(p => p.port), [1, 2]);
+assert.doesNotMatch(source, /^\s*byPort\(\w+\);/m);  // it returns a new array
 console.log('Port state, Apply commands and unused ports passed');
