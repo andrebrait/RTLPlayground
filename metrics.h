@@ -10,10 +10,10 @@
  * smaller MSS gets each buffer in several segments. */
 #define METRICS_BUF_SIZE 1460
 
-/* What metrics_start() generates */
-enum { METRICS_PLAIN, METRICS_MIB, METRICS_FDB };
+/* What metrics_start() generates, the Prometheus formats first */
+enum { METRICS_PLAIN, METRICS_MIB, METRICS_FDB, METRICS_DUMP };
 
-/* Serves GET /metrics and GET /fdb on METRICS_PORT while non-zero. Set by "prometheus on|off". */
+/* Serves GET /metrics, GET /fdb and GET /mib on METRICS_PORT while non-zero. Set by "prometheus on|off". */
 extern __xdata uint8_t prometheus_enabled;
 /* True while a response still has rows to generate. */
 extern __xdata bool metrics_more;
@@ -26,6 +26,9 @@ void prometheus_command(void) __banked;
 void metrics_start(__xdata uint8_t what) __banked;
 /* Appends rows at metrics_len while they fit; clears metrics_more at the end. */
 void metrics_fill(void) __banked;
+/* The same two for GET /mib, in metrics_dump.c */
+void metrics_dump_start(void) __banked;
+void metrics_dump_fill(void) __banked;
 /* The uIP application for connections to METRICS_PORT */
 void metrics_appcall(void) __banked;
 

@@ -580,6 +580,10 @@ void metrics_fill(void) __banked
 		metrics_fdb_fill();
 		return;
 	}
+	if (content == METRICS_DUMP) {
+		metrics_dump_fill();
+		return;
+	}
 	while (fam < (content == METRICS_MIB ? FAMILIES : MIB_FIRST)) {
 		if (metrics_len + METRICS_ROW_MAX > METRICS_BUF_SIZE)
 			return;
@@ -598,12 +602,15 @@ void metrics_start(__xdata uint8_t what) __banked
 {
 	content = what;
 	metrics_len = 0;
-	metrics_put_str("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: text/plain");
-	if (content != METRICS_FDB)
+	metrics_put_str("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: ");
+	metrics_put_str(content == METRICS_DUMP ? "application/octet-stream" : "text/plain");
+	if (content < METRICS_FDB)
 		metrics_put_str("; version=0.0.4; charset=utf-8");
 	metrics_put_str("\r\n\r\n");
 	fam = row = typed = 0;
 	metrics_fdb_start();
+	if (content == METRICS_DUMP)
+		metrics_dump_start();
 	metrics_more = true;
 	metrics_fill();
 }

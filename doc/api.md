@@ -24,7 +24,8 @@ The following endpoints are supported:
 
 A build with `SNMP=1` also serves `/snmp_config`, the SNMP part of the
 configuration as text (see [SNMP](snmp.md)). A build with `PROMETHEUS=1` serves
-[`/metrics` and the whole unicast MAC table, `/fdb`](prometheus.md), on its own port, 9100.
+[`/metrics`, the whole unicast MAC table, `/fdb`, and the counters of every port in
+binary, `/mib`](prometheus.md), on its own port, 9100.
 
 On an RTL836x switch a counter the chip cannot read is `null`, in `/traffic.json`
 and in `/counters.json`, and `/counters.json` lists that family's own counters.
@@ -97,29 +98,84 @@ Array of counters for the specified port
 | 35 | Upper 32-bits: Framing Errors; lower 32-bits: unlabeled counter
 | 36 | Upper 32-bits: RX MAC Discards; lower 32-bits: RX MAC IPG Short Drop
 | 37 | Upper 32-bits: unlabeled counter; lower 32-bits: 802.1d TP Learned Entry Discards
-| 38 | Egress Queue 7 Dropped Pkts
-| 39 | Egress Queue 6 Dropped Pkts
-| 40 | Egress Queue 5 Dropped Pkts
-| 41 | Egress Queue 4 Dropped Pkts
-| 42 | Egress Queue 3 Dropped Pkts
-| 43 | Egress Queue 2 Dropped Pkts
-| 44 | Egress Queue 1 Dropped Pkts
-| 45 | Egress Queue 0 Dropped Pkts
-| 46 | Egress Queue 7 Out Pkts
-| 47 | Egress Queue 6 Out Pkts
-| 48 | Egress Queue 5 Out Pkts
-| 49 | Egress Queue 4 Out Pkts
-| 50 | Egress Queue 3 Out Pkts
-| 51 | Egress Queue 2 Out Pkts
-| 52 | Egress Queue 1 Out Pkts
-| 52 | Egress Queue 1 Out Pkts
-| 53 | Egress Queue 0 Out Pkts
-| 54 | TX Good Counter (64-bit)
-| 55 | RX Good Counter (64-bit)
-| 56 | Upper 32-bits: RX Error Counter; lower 32-bits: TX Error Counter
-| 57 | TX Good Counter PHY (64-bit)
-| 58 | RX Good Counter PHY (64-bit)
-| 59 | Upper 32-bits: RX Error Counter PHY; lower 32-bits: TX Error Counter PHY
+| 38 | Upper 32-bits: Egress Queue 7 Dropped Pkts; lower 32-bits: Egress Queue 6 Dropped Pkts
+| 39 | Upper 32-bits: Egress Queue 5 Dropped Pkts; lower 32-bits: Egress Queue 4 Dropped Pkts
+| 40 | Upper 32-bits: Egress Queue 3 Dropped Pkts; lower 32-bits: Egress Queue 2 Dropped Pkts
+| 41 | Upper 32-bits: Egress Queue 1 Dropped Pkts; lower 32-bits: Egress Queue 0 Dropped Pkts
+| 42 | Upper 32-bits: Egress Queue 7 Out Pkts; lower 32-bits: Egress Queue 6 Out Pkts
+| 43 | Upper 32-bits: Egress Queue 5 Out Pkts; lower 32-bits: Egress Queue 4 Out Pkts
+| 44 | Upper 32-bits: Egress Queue 3 Out Pkts; lower 32-bits: Egress Queue 2 Out Pkts
+| 45 | Upper 32-bits: Egress Queue 1 Out Pkts; lower 32-bits: Egress Queue 0 Out Pkts
+| 46 | TX Good Counter (64-bit)
+| 47 | RX Good Counter (64-bit)
+| 48 | Upper 32-bits: RX Error Counter; lower 32-bits: TX Error Counter
+| 49 | TX Good Counter PHY (64-bit)
+| 50 | RX Good Counter PHY (64-bit)
+| 51 | Upper 32-bits: RX Error Counter PHY; lower 32-bits: TX Error Counter PHY
+| 52 to 54 | Unlabeled counters
+
+An RTL836x switch lists its own counters, one for each index:
+
+| Index | Description
+| ----|--------------------
+| 0 | Interface in Octets (64-bit)
+| 1 | 802.3 FCS errors
+| 2 | 802.3 Symbol errors
+| 3 | 802.3 In Pause frames
+| 4 | 802.3 Control in unknown opcodes
+| 5 | Ether fragments
+| 6 | Ether jabbers
+| 7 | Interface in Unicast Pkts
+| 8 | Ether drop events
+| 9 | Interface in Multicast Pkts
+| 10 | Interface in Broadcast Pkts
+| 11 | In MLD checksum errors
+| 12 | In IGMP checksum errors
+| 13 | In MLD specific query
+| 14 | In MLD general query
+| 15 | In IGMP specific query
+| 16 | In IGMP general query
+| 17 | In MLD leaves
+| 18 | In IGMP leaves
+| 19 | Ether RX/TX Octets (64-bit)
+| 20 | Ether RX/TX undersize Pkts
+| 21 | Ether RX/TX oversize Pkts
+| 22 | Ether RX/TX Pkts 64 Octets
+| 23 | Ether RX/TX Pkts 65-127 Octets
+| 24 | Ether RX/TX Pkts 128-255 Octets
+| 25 | Ether RX/TX Pkts 256-511 Octets
+| 26 | Ether RX/TX Pkts 512-1023 Octets
+| 27 | Ether RX/TX Pkts 1024-1518 Octets
+| 28 | Interface out Octets (64-bit)
+| 29 | 802.3 Single collision frames
+| 30 | 802.3 Multi collision frames
+| 31 | 802.3 Deferred transmissions
+| 32 | 802.3 Late collisions
+| 33 | Ether collisions
+| 34 | 802.3 Excessive collisions
+| 35 | 802.3 Out Pause frames
+| 36 | Interface out discards
+| 37 | 802.1d Tp Port in discards
+| 38 | Interface out Unicast Pkts
+| 39 | Interface out Multicast Pkts
+| 40 | Interface out Broadcast Pkts
+| 41 | Out OAMPDU Pkts
+| 42 | In OAMPDU Pkts
+| 43 | In IGMP joins success
+| 44 | In IGMP joins fail
+| 45 | In MLD joins success
+| 46 | In MLD joins fail
+| 47 | In report suppression drops
+| 48 | In leave suppression drops
+| 49 | Out IGMP reports
+| 50 | Out IGMP leaves
+| 51 | Out IGMP general query
+| 52 | Out IGMP specific query
+| 53 | Out MLD reports
+| 54 | Out MLD leaves
+| 55 | Out MLD general query
+| 56 | Out MLD specific query
+| 57 | In known multicast Pkts
 
 ## defaults
 ```json
