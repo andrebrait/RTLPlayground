@@ -118,7 +118,7 @@ void reg_write(uint16_t reg)
 	if (e < 0)
 		return;
 	out_a = (uint32_t)table[e].mac[2] << 24 | table[e].mac[3] << 16 | table[e].mac[4] << 8 | table[e].mac[5];
-	out_b = (uint32_t)(table[e].port & 3) << 30 | 0x20000000 | (uint32_t)table[e].vid << 16 | table[e].mac[0] << 8 | table[e].mac[1];
+	out_b = (uint32_t)(table[e].port & 3) << 30 | (table[e].aged ? 0 : 0x20000000) | (uint32_t)table[e].vid << 16 | table[e].mac[0] << 8 | table[e].mac[1];
 	out_c = (table[e].is_static ? 0x10000 : 0) | table[e].port >> 2;
 }
 #endif
@@ -224,6 +224,12 @@ int main(void)
 	table[50].aged = table[SLOTS - 1].aged = true;
 	get("/fdb", MSS_FULL);
 	CHECK(body_is_table(finish(MSS_FULL)), "fdb_aged: an entry that has just aged out does not end the table");
+	fill_table();
+#else
+	table[50].aged = true;
+	get("/fdb", MSS_FULL);
+	body = finish(MSS_FULL);
+	CHECK(strstr(body, " d\n") && !strstr(body, "end "), "fdb_invalid: an invalid answer in mid-table does not pass for its end");
 	fill_table();
 #endif
 
