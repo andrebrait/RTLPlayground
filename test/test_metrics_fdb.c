@@ -36,7 +36,7 @@ bool sfp_read_block(uint8_t s, uint8_t r, uint8_t l) { (void)s; (void)r; (void)l
 #define SLOTS 0x1000
 #endif
 
-static struct slot { bool used, is_static; uint8_t mac[6], port; uint16_t vid; } table[SLOTS];
+static struct slot { bool used, aged, is_static; uint8_t mac[6], port; uint16_t vid; } table[SLOTS];
 static int lookups, fail_after;	/* the table stops answering after this many lookups, 0 = never */
 
 /* The ASIC's search: the first entry at or after idx, else the first one */
@@ -54,6 +54,7 @@ uint16_t lut_words[6], lut_entry;
 int8_t lut_read(uint16_t idx, uint8_t command)
 {
 	int e = search(idx);
+	uint8_t port = table[e < 0 ? 0 : e].port == CPU_LOGICAL_PORT ? 10 : table[e < 0 ? 0 : e].port;	/* the chip's own CPU port */
 
 	assert(command == TABLE_ACCESS_LUT_NEXT_UC && idx <= SLOTS);
 	if (fail_after && ++lookups > fail_after)
@@ -61,10 +62,12 @@ int8_t lut_read(uint16_t idx, uint8_t command)
 	if (idx >= SLOTS || e < 0)
 		return 0;
 	lut_entry = e;
+	if (table[e].aged)
+		return 0;	/* found, but its age has run out */
 	for (int i = 0; i < 6; i += 2)
 		lut_words[2 - i / 2] = table[e].mac[i] << 8 | table[e].mac[i + 1];
-	lut_words[3] = 0x4000 | (table[e].port & 8) << 12 | table[e].vid;
-	lut_words[4] = 0x0800 | (table[e].port & 7) << 8;
+	lut_words[3] = 0x4000 | (port & 8) << 12 | table[e].vid;
+	lut_words[4] = 0x0800 | (port & 7) << 8;
 	lut_words[5] = table[e].is_static ? 0x0020 : 0;
 	return 1;
 }
@@ -122,7 +125,7 @@ void reg_write(uint16_t reg)
 
 static void put(int slot, uint8_t port, uint16_t vid, bool is_static)
 {
-	struct slot s = { true, is_static, {0x1c, 0x2a, 0xa3, slot >> 16, slot >> 8, slot}, port, vid };
+	struct slot s = { true, false, is_static, {0x1c, 0x2a, 0xa3, slot >> 16, slot >> 8, slot}, port, vid };
 	table[slot] = s;
 }
 
@@ -170,7 +173,7 @@ static bool body_is_table(const char *p)
 	int n = 0;
 
 	for (int i = 0; i < SLOTS; i++) {
-		if (!table[i].used)
+		if (!table[i].used || table[i].aged)
 			continue;
 		snprintf(line, sizeof(line), "%02x%02x%02x%02x%02x%02x %d %d %c\n",
 			 table[i].mac[0], table[i].mac[1], table[i].mac[2], table[i].mac[3], table[i].mac[4],
@@ -216,6 +219,13 @@ int main(void)
 	get("/fdb", MSS_FULL);
 	CHECK(body_is_table(finish(MSS_FULL)), "fdb_full: every entry of a full table arrives once, in order");
 	printf("  full table: %d bytes in all\n", stream_len);
+
+#if SOC_FAMILY == RTL836X
+	table[50].aged = table[SLOTS - 1].aged = true;
+	get("/fdb", MSS_FULL);
+	CHECK(body_is_table(finish(MSS_FULL)), "fdb_aged: an entry that has just aged out does not end the table");
+	fill_table();
+#endif
 
 	get("/fdb", 200);
 	for (int i = 0; i < 40; i++)

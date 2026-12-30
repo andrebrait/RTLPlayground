@@ -25,14 +25,14 @@ void metrics_put_str(__code const char *s);
 void metrics_put_u32(__xdata uint32_t v, __xdata uint8_t decimals);
 void metrics_put_hex(uint8_t b);
 
-/* The longest line, "aabbccddeeff 4094 10 s\n" */
-#define FDB_LINE_MAX 23
+/* The longest line, "aabbccddeeff 4094 255 s\n": 255 is the number of an unused port */
+#define FDB_LINE_MAX 24
 
 /* The table index to search from, and the entries sent so far */
 static __xdata uint16_t fdb_pos, fdb_count;
 /* The entry fdb_next() found; its counters stay in XDATA, internal RAM is short */
 static __xdata uint8_t fdb_mac[6], fdb_port, fdb_i;
-static __xdata uint16_t fdb_idx, fdb_vid;
+static __xdata uint16_t fdb_vid;
 static __xdata bool fdb_static;
 
 enum { FDB_END, FDB_ENTRY, FDB_ERROR };
@@ -42,17 +42,20 @@ enum { FDB_END, FDB_ENTRY, FDB_ERROR };
 #if SOC_FAMILY == RTL836X
 static uint8_t fdb_next(void)
 {
-	int8_t found = lut_read(fdb_pos, TABLE_ACCESS_LUT_NEXT_UC);
+	int8_t found;
 
-	if (found < 0)
-		return FDB_ERROR;
-	if (!found || lut_entry < fdb_pos)
-		return FDB_END;
-	fdb_pos = lut_entry + 1;
+	do {
+		lut_entry = 0xffff;	/* stays so when the search finds nothing */
+		found = lut_read(fdb_pos, TABLE_ACCESS_LUT_NEXT_UC);
+		if (found < 0)
+			return FDB_ERROR;
+		if (lut_entry == 0xffff || lut_entry < fdb_pos)
+			return FDB_END;
+		fdb_pos = lut_entry + 1;
+	} while (!found);	/* past entries that have just aged out */
 	for (fdb_i = 0; fdb_i < 6; fdb_i += 2) {
-		fdb_idx = lut_words[2 - (fdb_i >> 1)];
-		fdb_mac[fdb_i] = fdb_idx >> 8;
-		fdb_mac[fdb_i + 1] = fdb_idx;
+		fdb_mac[fdb_i] = lut_words[2 - (fdb_i >> 1)] >> 8;
+		fdb_mac[fdb_i + 1] = lut_words[2 - (fdb_i >> 1)];
 	}
 	fdb_vid = lut_words[3] & 0x0fff;
 	fdb_port = ((lut_words[4] >> 8) & 7) | ((lut_words[3] >> 12) & 8);
@@ -63,6 +66,7 @@ static uint8_t fdb_next(void)
 }
 #else
 #define FDB_TABLE_SIZE 0x1000
+static __xdata uint16_t fdb_idx;
 
 static uint8_t fdb_ready(void)
 {
@@ -93,7 +97,7 @@ static uint8_t fdb_next(void)
 	fdb_pos = fdb_idx + 1;
 	reg_read_m(RTL837x_L2_DATA_OUT_B);
 	if (!(sfr_data[0] & 0x20))
-		return fdb_count ? FDB_ERROR : FDB_END;	/* the search finds valid entries only */
+		return FDB_END;		/* nothing found */
 	fdb_vid = ((uint16_t)(sfr_data[0] & 0x0f) << 8) | sfr_data[1];
 	fdb_mac[0] = sfr_data[2];
 	fdb_mac[1] = sfr_data[3];
