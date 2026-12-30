@@ -191,9 +191,7 @@ static bool sfp_module_read(uint8_t sfp)
 		return false;
 
 	sfp_apply_quirks(sfp);
-#if SOC_FAMILY == RTL837X	/* no RTL836x SerDes code: the RTL836x boards have no SFP cage */
 	sds_pcs_config(sfp, sfp_rate_to_sds_config(rate), true);
-#endif
 
 	return true;
 }
